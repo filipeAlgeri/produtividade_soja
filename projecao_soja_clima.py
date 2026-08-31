@@ -31,9 +31,9 @@ Conjunto de preditores de clima (escolhido automaticamente):
     usa as janelas fenológicas -- muito mais preditivas;
   - senão, cai no clima anual agregado de 'painel_soja_clima_rs.csv' (MVP).
 
-Área colhida futura NÃO é modelada aqui -- é premissa exógena (média dos
-últimos anos por município). Trocar por uma projeção da CONAB / um modelo de
-área é o passo natural seguinte.
+Área colhida futura: tendência log-linear amortecida por município (a razão
+área colhida / plantada é ~1 em todo o RS, então não se modela abandono).
+`--area-fixa` volta à premissa simples de média dos últimos 3 anos.
 
 Depende de: pandas, numpy, matplotlib
 """
@@ -58,33 +58,60 @@ RENOMEAR_SIDRA = {
 }
 
 # Conjuntos de preditores de clima, em ordem de preferência. O primeiro cujo
-# painel tiver TODAS as colunas é o escolhido. Todos foram comparados por
-# backtesting walk-forward (menor RMSE fora da amostra).
+# painel tiver TODAS as colunas de `requer` é o escolhido; `features` é o que
+# entra no modelo (pode conter colunas derivadas por derivar_features()).
+# Todos foram comparados por backtesting walk-forward (menor RMSE fora da amostra).
 CONJUNTOS_FEATURES = [
-    # Melhor conjunto: usa contagens de dias (só o dado diário revela) na janela
-    # crítica jan-fev -- nº de dias secos e nº de dias com máxima > 34 °C --
-    # somadas à chuva das janelas crítica e de colheita.
-    ("intra-safra diário (contagem de dias na janela crítica)", [
-        "dias_secos_critico_d",    # dias com < 1 mm em jan-fev
-        "dias_calor_critico_d",    # dias com máxima > 34 °C em jan-fev
-        "precip_critico_mm",       # chuva total jan-fev
-        "precip_colheita_mm",      # chuva mar-abr (excesso atrapalha)
-    ]),
+    # Melhor conjunto (backtest). Combina:
+    #  - deficit_hidrico_ciclo_mm: quanto a chuva nov-mar ficou ABAIXO do normal
+    #    da estação (rectified: excesso de chuva não "credita"); é a não-linearidade
+    #    que faltava -- o rendimento desaba na cauda seca, não responde linearmente.
+    #  - deficit_x_calor: seca e calor juntos derrubam mais que a soma dos dois.
+    #  - contagens de dias secos e de dias de calor (máx > 34 °C) em dez-fev.
+    # precip_colheita_mm foi testada e removida: no ano seco a chuva de março não
+    # recupera a lavoura já perdida, e o coeficiente positivo inflava a previsão.
+    {
+        "rotulo": "intra-safra diário + déficit hídrico não-linear",
+        "requer": ["precip_ciclo_anom_mm", "dias_calor_decfev_d",
+                   "dias_secos_decfev_d"],
+        "features": ["deficit_hidrico_ciclo_mm", "deficit_x_calor",
+                     "dias_secos_decfev_d", "dias_calor_decfev_d"],
+    },
+    # Sem os índices de dez-fev: contagens de dias na janela crítica jan-fev.
+    {
+        "rotulo": "intra-safra diário (contagem de dias jan-fev)",
+        "requer": ["dias_secos_critico_d", "dias_calor_critico_d",
+                   "precip_critico_mm", "precip_colheita_mm"],
+        "features": ["dias_secos_critico_d", "dias_calor_critico_d",
+                     "precip_critico_mm", "precip_colheita_mm"],
+    },
     # Sem o dado diário: janelas fenológicas a partir do clima mensal.
-    # Descartados por não melhorarem: precip_semeadura_mm, temp_media_critico_c,
-    # meses_geada_ciclo.
-    ("intra-safra mensal (janelas fenológicas)", [
-        "precip_critico_mm",
-        "precip_colheita_mm",
-        "temp_max_critico_c",
-        "meses_secos_ciclo",
-    ]),
-    ("anual agregado (MVP)", [
-        "precip_total_mm",
-        "temp_media_c",
-        "meses_com_geada",
-    ]),
+    {
+        "rotulo": "intra-safra mensal (janelas fenológicas)",
+        "requer": ["precip_critico_mm", "precip_colheita_mm",
+                   "temp_max_critico_c", "meses_secos_ciclo"],
+        "features": ["precip_critico_mm", "precip_colheita_mm",
+                     "temp_max_critico_c", "meses_secos_ciclo"],
+    },
+    {
+        "rotulo": "anual agregado (MVP)",
+        "requer": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
+        "features": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
+    },
 ]
+
+
+def derivar_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Colunas derivadas (transformações não-lineares) usadas por alguns
+    conjuntos. Só cria a coluna se os insumos existirem."""
+    if "precip_ciclo_anom_mm" in df.columns:
+        # déficit = o quanto ficou ABAIXO do normal (0 se choveu na média ou mais)
+        df["deficit_hidrico_ciclo_mm"] = (-df["precip_ciclo_anom_mm"]).clip(lower=0)
+        if "dias_calor_decfev_d" in df.columns:
+            df["deficit_x_calor"] = (
+                df["deficit_hidrico_ciclo_mm"] * df["dias_calor_decfev_d"] / 100.0
+            )
+    return df
 
 # Antes de ~2008 a série do INMET tem pouquíssimas estações ativas, o que deixa
 # o painel raso e enviesado. Começamos a modelagem a partir daqui.
@@ -110,9 +137,9 @@ def escolher_painel_e_features(painel_arg: str | None):
         caminho = PATH_PAINEL_ANUAL
 
     colunas = set(pd.read_csv(caminho, nrows=1).rename(columns=RENOMEAR_SIDRA).columns)
-    for rotulo, feats in CONJUNTOS_FEATURES:
-        if set(feats).issubset(colunas):
-            return caminho, rotulo, feats
+    for conj in CONJUNTOS_FEATURES:
+        if set(conj["requer"]).issubset(colunas):
+            return caminho, conj["rotulo"], conj["features"]
 
     raise ValueError(
         f"O painel '{caminho}' não tem nenhum conjunto de features de clima "
@@ -122,6 +149,7 @@ def escolher_painel_e_features(painel_arg: str | None):
 
 def carregar_painel(path: str, features: list) -> pd.DataFrame:
     df = pd.read_csv(path).rename(columns=RENOMEAR_SIDRA)
+    df = derivar_features(df)
     obrigatorias = ["rendimento_kg_ha", "area_colhida_ha"] + features
     df = df.dropna(subset=obrigatorias)
     df = df[df["ano"] >= ANO_INICIO_MODELO].copy()
@@ -224,16 +252,70 @@ def clima_medio_municipio(df: pd.DataFrame, anos_janela, features) -> pd.DataFra
     return sub.groupby("codigo_municipio")[features].mean()
 
 
-def area_projetada(df: pd.DataFrame, n_anos: int = 3) -> pd.Series:
-    """Média da área colhida nos últimos `n_anos` anos observados de cada
-    município. Premissa exógena."""
-    return (
-        df.sort_values("ano")
-        .groupby("codigo_municipio")
-        .tail(n_anos)
-        .groupby("codigo_municipio")["area_colhida_ha"]
-        .mean()
-    )
+JANELA_AREA = 8          # anos recentes usados para estimar a tendência de área
+AMORTECIMENTO_AREA = 0.6  # fração da inclinação log-linear que é extrapolada
+ENCOLHIMENTO_AREA = 4.0   # força da atração da inclinação para a mediana estadual
+
+
+def projetar_area(df: pd.DataFrame, anos_futuros, fixa: bool = False) -> pd.DataFrame:
+    """
+    Projeta a área colhida por município para cada ano futuro.
+
+    A razão área_colhida / área_plantada é ~1,00 em toda a série do RS (mesmo em
+    anos de seca severa raramente cai de 0,97), então não modelamos abandono --
+    basta projetar a área.
+
+    fixa=True  -> premissa simples: média dos últimos 3 anos observados. Tende a
+                  subestimar o total estadual, que cresce ~3%/ano.
+    fixa=False -> tendência log-linear amortecida, ancorada no último valor
+                  observado, com a inclinação encolhida para a mediana estadual
+                  (municípios com série curta/ruidosa seguem mais o estado).
+
+    Retorna DataFrame [codigo_municipio, ano, area_pred, area_logsd].
+    """
+    hist = df.sort_values("ano")[["codigo_municipio", "ano", "area_colhida_ha"]]
+
+    # inclinação log-linear por município na janela recente
+    inclinacoes, logsd, ultimo = {}, {}, {}
+    for cod, g in hist.groupby("codigo_municipio"):
+        h = g.tail(JANELA_AREA)
+        h = h[h["area_colhida_ha"] > 0]
+        ultimo[cod] = (h["ano"].iloc[-1], h["area_colhida_ha"].iloc[-1]) if len(h) else None
+        if len(h) >= 3:
+            x = h["ano"].to_numpy(float) - h["ano"].mean()
+            y = np.log(h["area_colhida_ha"].to_numpy(float))
+            b, a = np.polyfit(x, y, 1)
+            inclinacoes[cod] = (b, len(h))
+            logsd[cod] = float(np.std(y - (a + b * x)))
+
+    b_estado = float(np.median([b for b, n in inclinacoes.values() if n >= 5])) if inclinacoes else 0.0
+    logsd_tipico = float(np.median(list(logsd.values()))) if logsd else 0.05
+
+    linhas = []
+    for cod, ult in ultimo.items():
+        if ult is None:
+            continue
+        ano_u, area_u = ult
+        media3 = hist[hist["codigo_municipio"] == cod]["area_colhida_ha"].tail(3).mean()
+
+        b_i, n_i = inclinacoes.get(cod, (b_estado, 0))
+        w = n_i / (n_i + ENCOLHIMENTO_AREA)
+        b_final = AMORTECIMENTO_AREA * (w * b_i + (1 - w) * b_estado)
+        sd = max(logsd.get(cod, logsd_tipico), 0.04)
+
+        for ano in anos_futuros:
+            h_ahead = ano - ano_u
+            if fixa:
+                pred = media3
+            else:
+                pred = area_u * np.exp(b_final * h_ahead)
+            linhas.append({
+                "codigo_municipio": cod, "ano": ano,
+                "area_pred": pred,
+                "area_logsd": sd * np.sqrt(max(h_ahead, 1)),  # incerteza cresce com o horizonte
+            })
+
+    return pd.DataFrame(linhas)
 
 
 # ---------------------------------------------------------------------------
@@ -241,7 +323,7 @@ def area_projetada(df: pd.DataFrame, n_anos: int = 3) -> pd.Series:
 # ---------------------------------------------------------------------------
 
 def projetar(df: pd.DataFrame, modelo: ModeloWithin, anos_futuros,
-             n_sim: int, features, com_residuo: bool = True):
+             n_sim: int, features, area_fixa: bool = False, com_residuo: bool = True):
     rng = np.random.default_rng(SEED)
 
     anos_hist = sorted(df["ano"].unique())
@@ -249,16 +331,22 @@ def projetar(df: pd.DataFrame, modelo: ModeloWithin, anos_futuros,
     clima_por_ano = tabela_clima_por_ano(df, anos_janela, features)
     clima_fallback = clima_medio_municipio(df, anos_janela, features)
     anos_sorteaveis = list(clima_por_ano.keys())
-
-    area = area_projetada(df)
-    municipios = sorted(set(modelo.efeitos.index) & set(area.index))
-    area_vec = area.loc[municipios].to_numpy(float)
     fallback_medio = clima_fallback.mean()
+
+    area_proj = projetar_area(df, anos_futuros, fixa=area_fixa)
+    area_por_ano = {ano: g.set_index("codigo_municipio") for ano, g in area_proj.groupby("ano")}
+
+    municipios = sorted(set(modelo.efeitos.index) & set(area_proj["codigo_municipio"]))
 
     linhas_muni, linhas_estado = [], []
 
     for ano in anos_futuros:
+        ap = area_por_ano[ano].reindex(municipios)
+        area_pred = ap["area_pred"].to_numpy(float)
+        area_logsd = ap["area_logsd"].to_numpy(float)
+
         rend_sim = np.empty((n_sim, len(municipios)))
+        area_sim = np.empty((n_sim, len(municipios)))
         for s in range(n_sim):
             ano_clima = rng.choice(anos_sorteaveis)
             base = clima_por_ano[ano_clima].reindex(municipios)
@@ -268,14 +356,15 @@ def projetar(df: pd.DataFrame, modelo: ModeloWithin, anos_futuros,
             if com_residuo:
                 media = media + modelo.amostrar_residuo(municipios, rng)
             rend_sim[s] = np.clip(media, 0, None)
+            area_sim[s] = area_pred * np.exp(rng.normal(0, area_logsd))
 
-        prod_sim = rend_sim * area_vec / 1000.0  # kg/ha * ha / 1000 = t
+        prod_sim = rend_sim * area_sim / 1000.0  # kg/ha * ha / 1000 = t
 
         for j, cod in enumerate(municipios):
-            r, p = rend_sim[:, j], prod_sim[:, j]
+            r, p, a = rend_sim[:, j], prod_sim[:, j], area_sim[:, j]
             linhas_muni.append({
                 "codigo_municipio": cod, "ano": ano,
-                "area_colhida_ha_premissa": area_vec[j],
+                "area_colhida_ha_p50": np.percentile(a, 50),
                 "rend_p10": np.percentile(r, 10), "rend_p50": np.percentile(r, 50),
                 "rend_p90": np.percentile(r, 90),
                 "prod_t_p10": np.percentile(p, 10), "prod_t_p50": np.percentile(p, 50),
@@ -283,9 +372,11 @@ def projetar(df: pd.DataFrame, modelo: ModeloWithin, anos_futuros,
             })
 
         prod_estado = prod_sim.sum(axis=1)
-        rend_estado = prod_estado * 1000.0 / area_vec.sum()
+        area_estado = area_sim.sum(axis=1)
+        rend_estado = prod_estado * 1000.0 / area_estado
         linhas_estado.append({
-            "ano": ano, "area_colhida_ha_premissa": area_vec.sum(),
+            "ano": ano,
+            "area_colhida_ha_p50": np.percentile(area_estado, 50),
             "rend_ponderado_p10": np.percentile(rend_estado, 10),
             "rend_ponderado_p50": np.percentile(rend_estado, 50),
             "rend_ponderado_p90": np.percentile(rend_estado, 90),
@@ -361,13 +452,40 @@ def backtest(df: pd.DataFrame, features, ano_ref: int, primeiro_teste: int):
     return pd.DataFrame(registros), pd.DataFrame(estado_rows)
 
 
+def backtest_area(df: pd.DataFrame, primeiro_teste: int) -> pd.DataFrame:
+    """
+    Walk-forward só da projeção de área: para cada ano T, projeta a área colhida
+    com dados até T-1 e compara com a observada. Confronta a tendência
+    amortecida com a premissa simples (média dos últimos 3 anos).
+    """
+    linhas = []
+    for T in [a for a in sorted(df["ano"].unique()) if a >= primeiro_teste]:
+        treino = df[df["ano"] < T]
+        obs = df[df["ano"] == T].set_index("codigo_municipio")["area_colhida_ha"]
+        if treino["ano"].nunique() < 4 or obs.empty:
+            continue
+        for rotulo, fixa in [("tendencia", False), ("media_3anos", True)]:
+            pr = projetar_area(treino, [T], fixa=fixa).set_index("codigo_municipio")["area_pred"]
+            comum = obs.index.intersection(pr.index)
+            e = (pr.loc[comum] - obs.loc[comum]) / obs.loc[comum]
+            linhas.append({
+                "ano_teste": T, "metodo": rotulo,
+                "mape_%": float(e.abs().mean() * 100),
+                "erro_estadual_%": float(
+                    100 * (pr.loc[comum].sum() - obs.loc[comum].sum()) / obs.loc[comum].sum()
+                ),
+            })
+    return pd.DataFrame(linhas)
+
+
 # ---------------------------------------------------------------------------
 # Gráficos
 # ---------------------------------------------------------------------------
 
 def grafico_projecao_estadual(df, estado, dir_saida):
     hist = _serie_estadual_observada(df)
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5))
+    area_hist = df.groupby("ano")["area_colhida_ha"].sum() / 1e6
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(17, 5))
 
     ax1.plot(hist.index, hist["rend_ponderado_obs"], marker="o", color="#2c7a3f", label="Observado")
     ax1.plot(estado["ano"], estado["rend_ponderado_p50"], marker="s", color="#b5651d", label="Projeção (mediana)")
@@ -376,12 +494,18 @@ def grafico_projecao_estadual(df, estado, dir_saida):
     ax1.set_title("Rendimento estadual ponderado por área (kg/ha)")
     ax1.set_xlabel("Ano"); ax1.set_ylabel("kg/ha"); ax1.grid(alpha=0.3); ax1.legend()
 
-    ax2.plot(hist.index, hist["prod_t_obs"] / 1e6, marker="o", color="#2c7a3f", label="Observado")
-    ax2.plot(estado["ano"], estado["prod_t_p50"] / 1e6, marker="s", color="#b5651d", label="Projeção (mediana)")
-    ax2.fill_between(estado["ano"], estado["prod_t_p10"] / 1e6, estado["prod_t_p90"] / 1e6,
+    ax2.plot(area_hist.index, area_hist.values, marker="o", color="#2c7a3f", label="Observado")
+    ax2.plot(estado["ano"], estado["area_colhida_ha_p50"] / 1e6, marker="s", color="#b5651d",
+             label="Projeção (tendência)")
+    ax2.set_title("Área colhida estadual (milhões de ha)")
+    ax2.set_xlabel("Ano"); ax2.set_ylabel("milhões de ha"); ax2.grid(alpha=0.3); ax2.legend()
+
+    ax3.plot(hist.index, hist["prod_t_obs"] / 1e6, marker="o", color="#2c7a3f", label="Observado")
+    ax3.plot(estado["ano"], estado["prod_t_p50"] / 1e6, marker="s", color="#b5651d", label="Projeção (mediana)")
+    ax3.fill_between(estado["ano"], estado["prod_t_p10"] / 1e6, estado["prod_t_p90"] / 1e6,
                      alpha=0.25, color="#b5651d", label="P10-P90")
-    ax2.set_title("Produção estadual de soja (milhões de t)")
-    ax2.set_xlabel("Ano"); ax2.set_ylabel("milhões de t"); ax2.grid(alpha=0.3); ax2.legend()
+    ax3.set_title("Produção estadual de soja (milhões de t)")
+    ax3.set_xlabel("Ano"); ax3.set_ylabel("milhões de t"); ax3.grid(alpha=0.3); ax3.legend()
 
     fig.tight_layout()
     fig.savefig(dir_saida / "01_projecao_estadual.png", dpi=150)
@@ -419,6 +543,8 @@ def main():
     parser.add_argument("--sem-backtest", action="store_true", help="Pula o backtesting")
     parser.add_argument("--painel", default=None,
                         help="Painel a usar (padrão: features intra-safra se existir, senão o anual)")
+    parser.add_argument("--area-fixa", action="store_true",
+                        help="Usa área = média dos últimos 3 anos, em vez da tendência amortecida")
     args = parser.parse_args()
 
     DIR_SAIDA.mkdir(exist_ok=True)
@@ -441,6 +567,7 @@ def main():
     print(f"Ano de referência: {ano_ref} (centro da tendência)")
     print(f"Anos a projetar:   {anos_futuros}")
     print(f"Simulações:        {args.n_sim}")
+    print(f"Área futura:       {'média dos últimos 3 anos' if args.area_fixa else 'tendência log-linear amortecida'}")
 
     # ---- 1. estima o modelo ----
     modelo = ModeloWithin(features, ano_ref).ajustar(df)
@@ -455,7 +582,8 @@ def main():
 
     # ---- 2. projeção Monte Carlo ----
     proj_muni, proj_estado, municipios = projetar(
-        df, modelo, anos_futuros, n_sim=args.n_sim, features=features
+        df, modelo, anos_futuros, n_sim=args.n_sim, features=features,
+        area_fixa=args.area_fixa,
     )
     proj_muni.to_csv(DIR_SAIDA / "projecao_municipio.csv", index=False)
     proj_estado.to_csv(DIR_SAIDA / "projecao_estadual.csv", index=False)
@@ -492,6 +620,18 @@ def main():
         bt_muni.to_csv(DIR_SAIDA / "backtest_municipal.csv", index=False)
         bt_estado.to_csv(DIR_SAIDA / "backtest_estadual.csv", index=False)
         grafico_backtest(bt_estado, DIR_SAIDA)
+
+        bt_area = backtest_area(df, primeiro_teste)
+        if not bt_area.empty:
+            print("\n" + "-" * 70)
+            print("BACKTESTING DA PROJEÇÃO DE ÁREA COLHIDA")
+            print("-" * 70)
+            resumo_area = bt_area.groupby("metodo")[["mape_%", "erro_estadual_%"]].mean().round(2)
+            print(resumo_area.to_string())
+            print("\n  'erro_estadual_%' negativo e persistente = a premissa subestima a área,"
+                  "\n  que cresce ~3%/ano; a tendência amortecida corrige esse viés.")
+            bt_area.to_csv(DIR_SAIDA / "backtest_area.csv", index=False)
+
         print(f"\n  CSVs e gráfico de backtest salvos em: {DIR_SAIDA}/")
 
     print("\n" + "=" * 70)

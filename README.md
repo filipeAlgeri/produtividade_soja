@@ -149,19 +149,21 @@ vegetativo dez (Y-1), floração + grão jan–fev (Y), maturação/colheita mar
 
 - chuva e temperatura por janela (`precip_critico_mm`, `temp_max_critico_c`, …)
   e a anomalia da chuva crítica vs. a média histórica da estação;
-- se `inmet_rs/inmet_rs_diario.csv` existir, **índices diários** na janela
-  crítica jan–fev: `dias_secos_critico_d` (dias com < 1 mm),
-  `dias_calor_critico_d` (dias com máxima > 34 °C), `veranico_max_critico_d`
-  (maior sequência de dias secos), e chuva concentrada na colheita.
+- se `inmet_rs/inmet_rs_diario.csv` existir, **índices diários**:
+  `dias_secos_decfev_d` (dias com < 1 mm em dez–fev), `dias_calor_decfev_d`
+  (dias com máxima > 34 °C em dez–fev), as versões jan–fev (`*_critico_d`),
+  `veranico_max_critico_d`, e `precip_ciclo_anom_mm` — desvio da chuva acumulada
+  nov–mar em relação à média histórica da estação (negativo = safra mais seca
+  que o normal daquele local).
 
 Entra: `inmet_rs/inmet_rs_mensal.csv` (+ `inmet_rs_diario.csv` se houver),
 `pareamento_municipio_estacao.csv`, `soja_rs_limpo.csv`. Sai:
 `painel_soja_clima_features.csv` (mesmo formato do painel base + as features).
 
-As contagens de dias (secos, de calor) na janela crítica são o preditor mais
-forte de rendimento — mais que os agregados mensais equivalentes —, porque um
-janeiro com 90 mm em 2 dias e 4 semanas de estiagem "passa" como mês normal no
-total mensal, mas não na contagem diária.
+As contagens de dias (secos, de calor) e a anomalia de chuva do ciclo são
+preditores muito mais fortes de rendimento que os agregados mensais
+equivalentes — um janeiro com 90 mm em 2 dias e 4 semanas de estiagem "passa"
+como mês normal no total mensal, mas não na contagem diária.
 
 ### Etapa 7 — Projeção futura (`projecao_soja_clima.py`)
 
@@ -184,52 +186,82 @@ município → estado ponderando pela área colhida projetada. A saída é a
 **distribuição** (P10 / P50 / P90) do rendimento e da produção, não um número
 único.
 
-O conjunto de preditores de clima é escolhido automaticamente, na ordem: (1)
-contagens diárias na janela crítica + chuva por janela, se
-`painel_soja_clima_features.csv` tiver as colunas diárias; (2) janelas
-fenológicas só com clima mensal; (3) clima anual agregado de
-`painel_soja_clima_rs.csv`.
+`resposta_ao_clima` **não é puramente linear**: o melhor conjunto de preditores
+usa `deficit_hidrico_ciclo_mm` = `max(0, −anomalia da chuva nov–mar)` — só o
+*déficit* penaliza; chuva acima do normal não "credita" — e um termo de
+interação `déficit × dias de calor` (seca e calor juntos derrubam mais que a
+soma). É isso que captura o colapso do rendimento na cauda seca, que a resposta
+linear subestimava. As transformações estão em `derivar_features()`.
 
-A área colhida futura **não** é modelada — é premissa exógena (média dos
-últimos anos por município). Trocar por uma projeção da CONAB ou um modelo de
-área é o passo seguinte.
+O conjunto de preditores é escolhido automaticamente, na ordem: (1) déficit
+hídrico não-linear + contagens de dias secos/de calor em dez–fev, se
+`painel_soja_clima_features.csv` tiver as colunas diárias; (2) contagens de dias
+jan–fev + chuva por janela; (3) janelas fenológicas só com clima mensal; (4)
+clima anual agregado de `painel_soja_clima_rs.csv`.
 
-Inclui **backtesting walk-forward**: treina até o ano T, prevê T+1 com o clima
-*observado* de T+1 (isola a qualidade do modelo da qualidade do cenário de
-clima) e compara com dois baselines ingênuos — persistência (rendimento do ano
-anterior) e só-tendência (sem clima). Se o modelo climático não bate esses
-baselines, o sinal de clima não está agregando poder preditivo.
+**Área colhida futura:** tendência log-linear amortecida por município,
+ancorada no último valor observado, com a inclinação encolhida para a mediana
+estadual (municípios de série curta seguem mais o estado). Como a razão área
+colhida / plantada é ~1,00 em toda a série do RS (mesmo em 2012 e 2022 não caiu
+de 0,97), não se modela abandono de lavoura. `--area-fixa` volta à premissa
+simples de média dos últimos 3 anos.
+
+Inclui **backtesting walk-forward** de tudo: treina até o ano T, prevê T com o
+clima *observado* de T (isola a qualidade do modelo da qualidade do cenário de
+clima), e compara o rendimento com dois baselines — persistência e só-tendência
+— e a área com a premissa de média-3-anos.
 
 ```bash
 python projecao_soja_clima.py                       # projeta os 3 anos seguintes
 python projecao_soja_clima.py --anos 2024 2025      # anos específicos
 python projecao_soja_clima.py --n-sim 5000          # mais simulações
+python projecao_soja_clima.py --area-fixa           # área = média dos últimos 3 anos
 python projecao_soja_clima.py --sem-backtest        # pula o backtesting
 python projecao_soja_clima.py --painel painel_soja_clima_rs.csv   # força o clima anual
 ```
 
 Saídas em `projecao_output/`: `projecao_municipio.csv`, `projecao_estadual.csv`,
-`backtest_municipal.csv`, `backtest_estadual.csv` e os gráficos
-`01_projecao_estadual.png` e `02_backtest_estadual.png`.
+`backtest_municipal.csv`, `backtest_estadual.csv`, `backtest_area.csv` e os
+gráficos `01_projecao_estadual.png` (rendimento, área e produção) e
+`02_backtest_estadual.png`.
 
 **Resultado (backtest walk-forward 2016–2023, erro no rendimento municipal):**
 
 | Preditores de clima | RMSE (kg/ha) | MAE (kg/ha) | R² *within* |
 |---|---|---|---|
-| persistência (ano anterior) | 939 | 777 | — |
-| só-tendência (sem clima) | 845 | 713 | — |
+| persistência (ano anterior) | 933 | 769 | — |
+| só-tendência (sem clima) | 856 | 723 | — |
 | anual agregado (MVP) | 898 | 768 | 0,02 |
 | intra-safra mensal (janelas fenológicas) | 736 | 604 | 0,44 |
-| **intra-safra diário (dias secos + dias de calor em jan–fev)** | **692** | **567** | **0,49** |
+| intra-safra diário (dias secos + dias de calor, jan–fev) | 692 | 567 | 0,49 |
+| **+ déficit hídrico não-linear (déficit rectificado + déficit × calor)** | **620** | **497** | **0,57** |
 
-Com clima anual o modelo empata com o baseline de só-tendência. Com as janelas
-fenológicas mensais ele passa a ganhar de todos os baselines; trocar os
-agregados mensais por **contagens de dias** na janela crítica (nº de dias
-secos, nº de dias com máxima > 34 °C — só o dado diário mede) reduz mais o erro.
-O que resiste é a superprevisão nas duas secas catastróficas de La Niña (2020 e
-2022, erro estadual ainda ~+60 e +75%): o modelo linear não captura o colapso
-não-linear do rendimento sob estresse extremo. Próximo passo natural: termo de
-déficit hídrico com resposta não-linear, ou um índice ENSO/ONI.
+Cada passo é uma melhoria mensurável fora da amostra:
+
+- **clima anual** → empata com o baseline de só-tendência (2021 teve a menor
+  chuva anual e o maior rendimento; o total anual não informa nada);
+- **janelas fenológicas mensais** → já ganha de todos os baselines;
+- **contagens de dias diárias** (dias secos / dias com máx > 34 °C) → melhor que
+  os agregados mensais;
+- **déficit hídrico não-linear** → só o quanto a chuva do ciclo ficou *abaixo*
+  do normal penaliza, e seca + calor juntos compõem. Corta o erro da pior safra
+  (2021/22) de **+112 % → +40 %** no total estadual.
+
+O que ainda resiste: a seca de 2019/20 (erro estadual ~+50 %). O modelo linear
+por partes reduziu, mas não elimina, a subestimação do colapso sob estresse
+extremo. Próximos candidatos: resposta ainda mais convexa ao déficit, índice
+ENSO/ONI, ou umidade de solo.
+
+**Projeção de área (backtest walk-forward):**
+
+| Método | MAPE municipal | viés estadual |
+|---|---|---|
+| média dos últimos 3 anos | 15,3 % | **−6,1 %** (subestima a cada ano) |
+| **tendência log-linear amortecida** | **11,2 %** | **+0,1 %** |
+
+A premissa simples subestima a área de forma sistemática (a área plantada no RS
+cresce ~3 %/ano); a tendência amortecida elimina esse viés — o que mais importa
+para o número de produção, que se acumula em projeções de vários anos à frente.
 
 ## Como rodar
 
@@ -311,15 +343,15 @@ python eda_soja_clima.py
 
 ## Próximos passos sugeridos
 
-- **Resposta não-linear ao déficit hídrico** na etapa 7: o modelo linear ainda
-  superprevê as secas extremas de La Niña (2020, 2022). Um termo quadrático ou
-  spline em `dias_secos_critico_d` / uma penalidade de estresse acumulado
-  atacaria isso.
+- **Modelo de rendimento não-linear** (gradient boosting com as features
+  intra-safra): o modelo linear por partes empacou em RMSE ~620 e ainda
+  subestima 2019/20. Splines no déficit foram testados e não ajudaram — o teto
+  provável está na resposta linear, não nas features.
 - **Índice ENSO/ONI** como preditor e como condicionante dos cenários Monte
   Carlo: anos de La Niña derrubam a chuva de verão no RS; é um CSV público,
   fácil de juntar por safra.
-- **Modelo de área plantada** (preço da soja CEPEA + tendência + rotação) para
-  substituir a premissa exógena de área na etapa 7.
+- **Modelo de área com preço** (série CEPEA da soja) — a tendência amortecida
+  atual ignora a resposta da área plantada ao preço.
 - **Previsão sazonal de clima** (INMET/ECMWF) para o cenário do primeiro ano
   projetado, em vez de só reamostragem do histórico.
 - **Graus-dia e mais janelas diárias** a partir de `inmet_rs_diario.csv` (já

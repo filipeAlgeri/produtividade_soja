@@ -159,10 +159,14 @@ def _maior_sequencia(bools) -> int:
 def features_diarias_por_estacao_safra(diario: pd.DataFrame) -> pd.DataFrame:
     """
     Índices que só o dado diário revela, por (estação, safra Y):
-      veranico_max_critico_d : maior sequência de dias secos em jan-fev (Y)
-      dias_secos_critico_d   : nº de dias secos em jan-fev
+      dias_secos_critico_d   : nº de dias secos (< 1 mm) em jan-fev (Y)
       dias_calor_critico_d   : nº de dias com máxima > 34 °C em jan-fev
-      veranico_max_ciclo_d   : maior sequência de dias secos no ciclo todo
+      veranico_max_critico_d : maior sequência de dias secos em jan-fev
+      dias_secos_decfev_d    : nº de dias secos em dez(Y-1)-fev(Y) (janela ampla)
+      dias_calor_decfev_d    : nº de dias com máxima > 34 °C em dez-fev
+      precip_ciclo_nd_mm     : chuva acumulada nov(Y-1)-mar(Y)
+      precip_ciclo_anom_mm   : desvio dessa chuva vs. a média histórica da estação
+                               (negativo = safra mais seca que o normal do local)
       chuva_max_1d_colheita_d: maior chuva em 1 dia em mar-abr (Y)
       dias_chuva_forte_colheita_d : nº de dias com chuva > 25 mm em mar-abr
     """
@@ -183,16 +187,23 @@ def features_diarias_por_estacao_safra(diario: pd.DataFrame) -> pd.DataFrame:
             cal_crit = bloco.reindex(pd.date_range(f"{Y}-01-01", f"{Y}-02-28"))
             if cal_crit["precip_dia"].notna().sum() < MIN_DIAS_CRITICO:
                 continue
-            cal_ciclo = bloco.reindex(pd.date_range(f"{Y-1}-10-01", f"{Y}-04-30"))
+            decfev = bloco.reindex(pd.date_range(f"{Y-1}-12-01", f"{Y}-02-28"))
+            ciclo_nd = bloco.reindex(pd.date_range(f"{Y-1}-11-01", f"{Y}-03-31"))
             colheita = bloco.reindex(pd.date_range(f"{Y}-03-01", f"{Y}-04-30"))
+            cobertura_dj = decfev["precip_dia"].notna().sum()
 
             registros.append({
                 "codigo_estacao": est,
                 "ano": Y,
-                "veranico_max_critico_d": _maior_sequencia(cal_crit["seco"].fillna(False)),
                 "dias_secos_critico_d": int(cal_crit["seco"].fillna(False).sum()),
                 "dias_calor_critico_d": int(cal_crit["calor"].fillna(False).sum()),
-                "veranico_max_ciclo_d": _maior_sequencia(cal_ciclo["seco"].fillna(False)),
+                "veranico_max_critico_d": _maior_sequencia(cal_crit["seco"].fillna(False)),
+                "dias_secos_decfev_d": int(decfev["seco"].fillna(False).sum())
+                if cobertura_dj >= 60 else np.nan,
+                "dias_calor_decfev_d": int(decfev["calor"].fillna(False).sum())
+                if cobertura_dj >= 60 else np.nan,
+                "precip_ciclo_nd_mm": float(ciclo_nd["precip_dia"].sum())
+                if ciclo_nd["precip_dia"].notna().sum() >= 100 else np.nan,
                 "chuva_max_1d_colheita_d": float(colheita["precip_dia"].max())
                 if colheita["precip_dia"].notna().any() else np.nan,
                 "dias_chuva_forte_colheita_d": int(
@@ -200,7 +211,11 @@ def features_diarias_por_estacao_safra(diario: pd.DataFrame) -> pd.DataFrame:
                 ),
             })
 
-    return pd.DataFrame(registros)
+    feat = pd.DataFrame(registros)
+    # anomalia da chuva do ciclo vs. a média histórica da própria estação
+    media_est = feat.groupby("codigo_estacao")["precip_ciclo_nd_mm"].transform("mean")
+    feat["precip_ciclo_anom_mm"] = feat["precip_ciclo_nd_mm"] - media_est
+    return feat
 
 
 def montar_painel_features() -> pd.DataFrame:
