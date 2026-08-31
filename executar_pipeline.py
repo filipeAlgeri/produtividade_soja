@@ -2,7 +2,7 @@
 Orquestrador do Pipeline: Soja x Clima no RS
 ================================================
 
-Roda, em sequência, os 5 scripts do projeto, checando se cada etapa
+Roda, em sequência, os 7 scripts do projeto, checando se cada etapa
 gerou o(s) arquivo(s) esperado(s) antes de seguir para a próxima.
 
 Uso:
@@ -14,7 +14,7 @@ Uso:
 Pré-requisitos (instale antes de rodar):
   pip install requests pandas matplotlib statsmodels linearmodels --break-system-packages
 
-Todos os 5 scripts precisam estar na MESMA PASTA que este orquestrador,
+Todos os 7 scripts precisam estar na MESMA PASTA que este orquestrador,
 pois cada etapa lê o arquivo de saída da etapa anterior por nome relativo
 (ex: soja_rs_limpo.csv, inmet_rs/inmet_rs_mensal.csv, etc.)
 """
@@ -59,6 +59,18 @@ ETAPAS = [
         "script": "modelagem_soja_clima.py",
         "saida_esperada": "modelo_output/painel_efeitos_fixos_summary.txt",
     },
+    {
+        "numero": 6,
+        "nome": "Features climáticas intra-safra (janelas fenológicas)",
+        "script": "features_intrasafra.py",
+        "saida_esperada": "painel_soja_clima_features.csv",
+    },
+    {
+        "numero": 7,
+        "nome": "Projeção futura da safra (efeitos fixos + Monte Carlo)",
+        "script": "projecao_soja_clima.py",
+        "saida_esperada": "projecao_output/projecao_estadual.csv",
+    },
 ]
 
 
@@ -94,8 +106,8 @@ def rodar_etapa(etapa: dict) -> bool:
 
 def main():
     parser = argparse.ArgumentParser(description="Orquestrador do pipeline soja x clima RS")
-    parser.add_argument("--a-partir-de", type=int, default=1, help="Número da primeira etapa a rodar (1-5)")
-    parser.add_argument("--ate", type=int, default=5, help="Número da última etapa a rodar (1-5)")
+    parser.add_argument("--a-partir-de", type=int, default=1, help="Número da primeira etapa a rodar (1-7)")
+    parser.add_argument("--ate", type=int, default=7, help="Número da última etapa a rodar (1-7)")
     parser.add_argument(
         "--continuar-com-erro", action="store_true",
         help="Continua para a próxima etapa mesmo se uma etapa falhar (por padrão, o pipeline para)"

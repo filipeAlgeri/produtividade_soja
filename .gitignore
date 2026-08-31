@@ -1,3 +1,6 @@
 venv/
 __pycache__/
 *.pyc
+
+# Cache local dos ZIPs anuais do INMET (~1,6 GB) -- regenerável via etapa 2
+inmet_rs/zips/

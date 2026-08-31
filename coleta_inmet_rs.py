@@ -8,9 +8,17 @@ URL padrão: https://portal.inmet.gov.br/uploads/dadoshistoricos/{ano}.zip
 Cada ZIP anual contém um CSV por estação automática do Brasil inteiro.
 Este script baixa o ZIP do ano, filtra apenas as estações do RS (pelo nome
 do arquivo, que segue o padrão "INMET_S_RS_<CODIGO>_<NOME>_<DATAS>.CSV"),
-separa metadados (lat/lon/altitude) dos dados horários, e agrega para
-totais/médias MENSAIS e ANUAIS -- que são o nível certo para cruzar depois
-com os dados de safra (SIDRA), que são anuais por município.
+separa metadados (lat/lon/altitude) dos dados horários, e agrega em dois
+níveis:
+  - MENSAL por estação  -> inmet_rs/inmet_rs_mensal.csv  (usado pelas etapas
+    3-5; nível certo para cruzar com a safra anual do SIDRA)
+  - DIÁRIO por estação   -> inmet_rs/inmet_rs_diario.csv   (usado pela etapa 6
+    para índices intra-safra que só o dado diário revela: veranico / dias
+    secos consecutivos, dias com máxima > 34 °C, chuva concentrada)
+
+Os ZIPs baixados são guardados em inmet_rs/zips/ para reaproveitamento -- rodar
+de novo não rebaixa o que já está lá. Pode apagar essa pasta depois (~1,6 GB
+para a série 2008-2023).
 
 IMPORTANTE (não testado ao vivo - sandbox sem acesso ao domínio do INMET):
   - A série histórica começa em 2000.
@@ -33,6 +41,7 @@ tem duas opções (deixo as duas preparadas):
       'geobr' ou malha do IBGE).
 """
 
+import argparse
 import requests
 import zipfile
 import io
@@ -40,6 +49,7 @@ import re
 import csv
 import sys
 import unicodedata
+import numpy as np
 import pandas as pd
 from pathlib import Path
 
@@ -52,6 +62,16 @@ ANO_FIM = 2023
 
 DIR_SAIDA = Path("./inmet_rs")
 DIR_SAIDA.mkdir(exist_ok=True)
+DIR_ZIPS = DIR_SAIDA / "zips"        # cache local dos ZIPs anuais do INMET
+DIR_ZIPS.mkdir(exist_ok=True)
+
+# Dia com pelo menos isto de registros horários válidos entra nas estatísticas
+# diárias; abaixo disso o dia vira NaN (evita dia parcial contaminar contagem
+# de dias secos / de calor).
+MIN_HORAS_DIA = 20
+
+LIMIAR_DIA_SECO_MM = 1.0     # dia com menos que isto de chuva conta como "seco"
+LIMIAR_DIA_CALOR_C = 34.0    # dia com máxima acima disto conta como "dia de calor"
 
 HEADERS = {
     "User-Agent": (
@@ -90,10 +110,19 @@ def _num(valor):
 # ----------------------------------------------------------------------------
 
 def baixar_zip_ano(ano: int) -> zipfile.ZipFile:
-    """Baixa o ZIP anual do INMET e retorna um objeto ZipFile em memória."""
+    """
+    Retorna o ZIP anual do INMET como objeto ZipFile. Usa o cache em
+    DIR_ZIPS/{ano}.zip se existir; senão baixa e salva lá.
+    """
+    caminho_local = DIR_ZIPS / f"{ano}.zip"
+    if caminho_local.exists() and caminho_local.stat().st_size > 0:
+        print(f"  (usando ZIP em cache: {caminho_local})")
+        return zipfile.ZipFile(caminho_local)
+
     url = f"https://portal.inmet.gov.br/uploads/dadoshistoricos/{ano}.zip"
     resp = requests.get(url, headers=HEADERS, timeout=120)
     resp.raise_for_status()
+    caminho_local.write_bytes(resp.content)
     return zipfile.ZipFile(io.BytesIO(resp.content))
 
 
@@ -186,40 +215,94 @@ def agregar_estacao(df: pd.DataFrame, meta: dict) -> pd.DataFrame:
 
 
 # ----------------------------------------------------------------------------
+# Agregação diária (para os índices intra-safra da etapa 6)
+# ----------------------------------------------------------------------------
+
+def agregar_estacao_diario(df: pd.DataFrame, meta: dict) -> pd.DataFrame:
+    """
+    Agrega dados horários de uma estação para valores DIÁRIOS:
+      precip_dia  = soma da chuva horária no dia
+      tmax_dia    = maior temperatura do ar (bulbo seco) no dia
+      tmin_dia    = menor temperatura do ar no dia
+      tmean_dia   = média das temperaturas horárias no dia
+    Dias com menos de MIN_HORAS_DIA registros válidos viram NaN.
+    """
+    df = df.copy()
+
+    col_data = [c for c in df.columns if c.upper().startswith("DATA")]
+    if not col_data:
+        raise KeyError(f"coluna de data não encontrada; colunas lidas: {list(df.columns)}")
+    df["data"] = pd.to_datetime(df[col_data[0]], errors="coerce").dt.date
+
+    col_precip = next((c for c in df.columns if "PRECIPITA" in c.upper()), None)
+    col_temp = next(
+        (c for c in df.columns
+         if "TEMPERATURA DO AR" in c.upper() and "ORVALHO" not in c.upper()),
+        None,
+    )
+    if col_precip is None or col_temp is None:
+        raise KeyError(f"colunas de precip/temp não encontradas: {list(df.columns)}")
+
+    g = df.groupby("data")
+    diario = g.agg(
+        precip_dia=(col_precip, "sum"),
+        n_precip=(col_precip, "count"),
+        tmax_dia=(col_temp, "max"),
+        tmin_dia=(col_temp, "min"),
+        tmean_dia=(col_temp, "mean"),
+        n_temp=(col_temp, "count"),
+    ).reset_index()
+
+    poucos = diario["n_temp"] < MIN_HORAS_DIA
+    diario.loc[poucos, ["tmax_dia", "tmin_dia", "tmean_dia"]] = np.nan
+    diario.loc[diario["n_precip"] < MIN_HORAS_DIA, "precip_dia"] = np.nan
+    diario = diario.drop(columns=["n_precip", "n_temp"])
+
+    diario["codigo_estacao"] = meta.get("CODIGO (WMO)", meta.get("CODIGO WMO", ""))
+    diario["latitude"] = _num(meta.get("LATITUDE"))
+    diario["longitude"] = _num(meta.get("LONGITUDE"))
+    return diario
+
+
+# ----------------------------------------------------------------------------
 # Pipeline principal
 # ----------------------------------------------------------------------------
 
-def processar_ano(ano: int) -> pd.DataFrame:
-    print(f"Baixando ZIP de {ano}...")
+def processar_ano(ano: int):
+    """Retorna (mensal, diario) -- DataFrames de todas as estações do RS no ano."""
+    print(f"Ano {ano}:")
     zf = baixar_zip_ano(ano)
     arquivos_rs = listar_arquivos_rs(zf)
     print(f"  -> {len(arquivos_rs)} estações do RS encontradas")
 
-    partes = []
+    partes_m, partes_d = [], []
     for nome in arquivos_rs:
         try:
             meta, df = ler_estacao_csv(zf, nome)
-            mensal = agregar_estacao(df, meta)
-            partes.append(mensal)
+            partes_m.append(agregar_estacao(df, meta))
+            partes_d.append(agregar_estacao_diario(df, meta))
         except Exception as e:
             print(f"  -> Erro ao processar {nome}: {e}")
 
-    if not partes:
-        return pd.DataFrame()
+    mensal = pd.concat(partes_m, ignore_index=True) if partes_m else pd.DataFrame()
+    diario = pd.concat(partes_d, ignore_index=True) if partes_d else pd.DataFrame()
+    return mensal, diario
 
-    return pd.concat(partes, ignore_index=True)
 
-
-def rodar_coleta_completa(ano_inicio: int, ano_fim: int) -> pd.DataFrame:
-    partes = []
+def rodar_coleta_completa(ano_inicio: int, ano_fim: int):
+    partes_m, partes_d = [], []
     for ano in range(ano_inicio, ano_fim + 1):
         try:
-            df_ano = processar_ano(ano)
-            if not df_ano.empty:
-                partes.append(df_ano)
+            m, d = processar_ano(ano)
+            if not m.empty:
+                partes_m.append(m)
+            if not d.empty:
+                partes_d.append(d)
         except requests.HTTPError as e:
             print(f"Erro ao baixar {ano}: {e}")
-    return pd.concat(partes, ignore_index=True) if partes else pd.DataFrame()
+    mensal = pd.concat(partes_m, ignore_index=True) if partes_m else pd.DataFrame()
+    diario = pd.concat(partes_d, ignore_index=True) if partes_d else pd.DataFrame()
+    return mensal, diario
 
 
 # ----------------------------------------------------------------------------
@@ -269,7 +352,12 @@ def estacao_mais_proxima(lat_mun, lon_mun, estacoes: pd.DataFrame):
 
 
 if __name__ == "__main__":
-    mensal = rodar_coleta_completa(ANO_INICIO, ANO_FIM)
+    parser = argparse.ArgumentParser(description="Coleta de clima do INMET - estações do RS")
+    parser.add_argument("--ano-inicio", type=int, default=ANO_INICIO)
+    parser.add_argument("--ano-fim", type=int, default=ANO_FIM)
+    args = parser.parse_args()
+
+    mensal, diario = rodar_coleta_completa(args.ano_inicio, args.ano_fim)
 
     if mensal.empty:
         print(
@@ -283,6 +371,11 @@ if __name__ == "__main__":
 
     mensal.to_csv(DIR_SAIDA / "inmet_rs_mensal.csv", index=False)
     print(f"\nDados mensais por estação salvos: {DIR_SAIDA / 'inmet_rs_mensal.csv'}")
+
+    if not diario.empty:
+        diario.to_csv(DIR_SAIDA / "inmet_rs_diario.csv", index=False)
+        print(f"Dados diários por estação salvos: {DIR_SAIDA / 'inmet_rs_diario.csv'} "
+              f"({len(diario)} linhas)")
 
     anual_estadual = resumo_estadual_anual(mensal)
     anual_estadual.to_csv(DIR_SAIDA / "inmet_rs_anual_estadual.csv", index=False)

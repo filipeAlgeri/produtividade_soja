@@ -7,7 +7,8 @@ Lê o painel final gerado por parear_estacoes_municipios.py
 
   1. Estatísticas descritivas gerais
   2. Evolução temporal da produtividade (média anual + dispersão)
-  3. Dispersão entre municípios (quem produz mais/menos)
+  3. Dispersão entre municípios: ranking por rendimento médio (kg/ha) e
+     ranking por produção acumulada (t)
   4. Correlações entre clima e produtividade
   5. Scatter plots: rendimento x precipitação, rendimento x temperatura
   6. Scatter precipitação x temperatura (estrutura conjunta das explicativas)
@@ -129,6 +130,42 @@ def dispersao_entre_municipios(df: pd.DataFrame, top_n: int = 15):
     fig.savefig(DIR_SAIDA / "02_ranking_municipios.png", dpi=150)
     plt.close(fig)
     print(f"Gráfico salvo: {DIR_SAIDA / '02_ranking_municipios.png'}")
+
+
+def ranking_producao_total(df: pd.DataFrame, top_n: int = 15):
+    """
+    Ranking de municípios por PRODUÇÃO acumulada (t) no período coberto, análogo
+    ao ranking por rendimento -- mas responde a outra pergunta: 'quem produz mais
+    soja em volume' (função de área x rendimento), não 'quem é mais produtivo por
+    hectare'.
+    """
+    print("\n" + "=" * 70)
+    print("3b. RANKING DE MUNICÍPIOS POR PRODUÇÃO TOTAL")
+    print("=" * 70)
+
+    if "quantidade_produzida_t" not in df.columns:
+        print("Coluna 'quantidade_produzida_t' ausente -- pulei o ranking de produção.")
+        return
+
+    anos = f"{int(df['ano'].min())}-{int(df['ano'].max())}"
+    por_municipio = (
+        df.groupby("municipio")["quantidade_produzida_t"]
+        .sum()
+        .sort_values(ascending=False)
+    )
+    print(f"\nTop {top_n} municípios por produção acumulada ({anos}), em t:")
+    print(por_municipio.head(top_n).round(0))
+
+    fig, ax = plt.subplots(figsize=(9, 6))
+    (por_municipio.head(top_n) / 1e6).sort_values().plot(
+        kind="barh", ax=ax, color="#8a6d3b"
+    )
+    ax.set_xlabel("Produção acumulada (milhões de t)")
+    ax.set_title(f"Top {top_n} municípios por produção total de soja ({anos})")
+    fig.tight_layout()
+    fig.savefig(DIR_SAIDA / "02b_ranking_producao.png", dpi=150)
+    plt.close(fig)
+    print(f"Gráfico salvo: {DIR_SAIDA / '02b_ranking_producao.png'}")
 
 
 def correlacoes(df: pd.DataFrame):
@@ -339,17 +376,32 @@ def checagem_multicolinearidade(df: pd.DataFrame):
     corr = df[explicativas_presentes].corr().abs()
 
     alta_corr = []
+    nao_calculados = []
     for i in range(len(corr.columns)):
         for j in range(i + 1, len(corr.columns)):
-            if corr.iloc[i, j] > 0.7:
-                alta_corr.append((corr.columns[i], corr.columns[j], round(corr.iloc[i, j], 2)))
+            v = corr.iloc[i, j]
+            if pd.isna(v):
+                # coluna constante (variância zero) ou sem sobreposição de dados
+                # não-nulos: o par não pode ser avaliado -- avisar em vez de
+                # tratar como "sem correlação alta".
+                nao_calculados.append((corr.columns[i], corr.columns[j]))
+            elif v >= 0.7:
+                alta_corr.append((corr.columns[i], corr.columns[j], round(v, 2)))
+
+    if nao_calculados:
+        print(
+            "Aviso: correlação não pôde ser calculada (coluna constante ou sem "
+            "sobreposição de dados não-nulos) para os pares:"
+        )
+        for a, b in nao_calculados:
+            print(f"  {a} <-> {b}")
 
     if alta_corr:
-        print("Pares de variáveis explicativas com correlação > 0.7 (atenção na regressão):")
+        print("Pares de variáveis explicativas com correlação >= 0.7 (atenção na regressão):")
         for a, b, v in alta_corr:
             print(f"  {a} <-> {b}: {v}")
-    else:
-        print("Nenhum par de variáveis explicativas com correlação > 0.7. Bom sinal.")
+    elif not nao_calculados:
+        print("Nenhum par de variáveis explicativas com correlação >= 0.7. Bom sinal.")
 
 
 if __name__ == "__main__":
@@ -357,6 +409,7 @@ if __name__ == "__main__":
     estatisticas_descritivas(df)
     evolucao_temporal(df)
     dispersao_entre_municipios(df)
+    ranking_producao_total(df)
     correlacoes(df)
     scatter_clima_produtividade(df)
     scatter_precip_temp(df)
