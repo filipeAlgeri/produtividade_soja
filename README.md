@@ -25,6 +25,7 @@ soja entre municípios do RS e ao longo dos anos?
 | [SIDRA/IBGE](https://sidra.ibge.gov.br/tabela/1612) (tabela 1612) | Área plantada, colhida, quantidade produzida, rendimento, valor da produção | Município/ano | API REST pública |
 | [INMET](https://portal.inmet.gov.br/dadoshistoricos) | Precipitação e temperatura horárias | Estação meteorológica/hora | Download de ZIP anual |
 | [kelvins/municipios-brasileiros](https://github.com/kelvins/municipios-brasileiros) | Latitude/longitude de todos os municípios do Brasil | Município | CSV no GitHub |
+| NOAA/CPC · NASA POWER · SIDRA/IBGE (tabela 1737) | ONI, umidade de solo e IPCA — todos **testados e fora do modelo** (etapa 6) | Ano | APIs públicas |
 
 ## Estrutura do pipeline
 
@@ -163,16 +164,17 @@ vegetativo dez (Y-1), floração + grão jan–fev (Y), maturação/colheita mar
   nov–mar em relação à média histórica da estação (negativo = safra mais seca
   que o normal daquele local).
 
-Também baixa o **índice ONI** (El Niño / La Niña, NOAA/CPC, cache em
-`oni_rs.csv`) e adiciona `oni_djf` (estado ENSO durante o enchimento de grão) e
-`oni_son` (pré-safra, já conhecido em setembro). E, se
+Também baixa da web e adiciona ao painel: o **índice ONI** (El Niño / La Niña,
+NOAA/CPC, cache `oni_rs.csv`) como `oni_djf` / `oni_son`; e o **preço real da
+soja** (`preco_soja_real` — preço implícito estadual do SIDRA deflacionado pelo
+IPCA da tabela 1737, cache `ipca_anual.csv`). E, se
 `nasa_power_umidade_solo.csv` existir (gerado por `coleta_umidade_solo.py`,
 script opcional), adiciona `umsolo_critico` / `umsolo_ciclo` /
 `umsolo_critico_anom` — umidade da zona radicular (NASA POWER).
 
 Entra: `inmet_rs/inmet_rs_mensal.csv` (+ `inmet_rs_diario.csv` e
 `nasa_power_umidade_solo.csv` se houver), `pareamento_municipio_estacao.csv`,
-`soja_rs_limpo.csv`, ONI da web. Sai: `painel_soja_clima_features.csv`.
+`soja_rs_limpo.csv`, ONI e IPCA da web. Sai: `painel_soja_clima_features.csv`.
 
 As contagens de dias (secos, de calor) e a anomalia de chuva do ciclo são
 preditores muito mais fortes de rendimento que os agregados mensais
@@ -184,15 +186,18 @@ experimentação):
 
 - **ONI** — como preditor de rendimento piorou o viés do backtest
   (+77 → +109 kg/ha); como condicionante do Monte Carlo (reamostrar anos com
-  ENSO parecido ao da safra-alvo) não mudou o erro (MAE ≈ 35 %).
+  ENSO parecido ao da safra-alvo) não mudou o erro (MAE ≈ 35 %). ONI e chuva de
+  verão no RS têm teleconexão fraca — a seca de 2019/20 foi sob El Niño.
 - **Umidade do solo (NASA POWER)** — RMSE/MAE inalterados (612 / 481), viés
-  praticamente igual (+77 → +75).
+  praticamente igual (+77 → +75). Produto do MERRA-2 (~0,5°), alimentado pela
+  mesma precipitação que o `deficit_hidrico_ciclo_mm` já resume.
+- **Preço real da soja** — num modelo de área de resposta de oferta (Nerlov), a
+  elasticidade da área ao preço é ~0,05 (município) / ~0 (estado), e o modelo
+  com preço perde do modelo de tendência no backtest (MAPE 11 % → 20 %). A área
+  do RS é expansão estrutural de longo prazo, não reage ao preço de um ano.
 
-Motivo comum: ambos derivam, direta ou indiretamente, da mesma precipitação que
-o `deficit_hidrico_ciclo_mm` já resume, e na resolução ~0,5° do MERRA-2 não
-resolvem a seca localizada de 2019/20 (que, ainda por cima, foi sob El Niño).
 Depois de janelas mensais, índices diários, déficit não-linear, alvo em log,
-ONI e umidade de solo, **o modelo parece no teto do que os dados públicos
+ONI, umidade de solo e preço, **o modelo parece no teto do que os dados públicos
 gratuitos permitem** para o RS.
 
 ### Etapa 7 — Projeção futura (`projecao_soja_clima.py`)
@@ -243,8 +248,9 @@ clima anual agregado de `painel_soja_clima_rs.csv`.
 ancorada no último valor observado, com a inclinação encolhida para a mediana
 estadual (municípios de série curta seguem mais o estado). Como a razão área
 colhida / plantada é ~1,00 em toda a série do RS (mesmo em 2012 e 2022 não caiu
-de 0,97), não se modela abandono de lavoura. `--area-fixa` volta à premissa
-simples de média dos últimos 3 anos.
+de 0,97), não se modela abandono de lavoura. Um modelo de resposta de oferta ao
+preço foi testado e perde no backtest (ver acima). `--area-fixa` volta à
+premissa simples de média dos últimos 3 anos.
 
 Inclui **backtesting walk-forward** de tudo: treina até o ano T, prevê T com o
 clima *observado* de T (isola a qualidade do modelo da qualidade do cenário de
@@ -392,11 +398,13 @@ testados). Os ganhos restantes provavelmente exigem dado pago ou pesado:
 - **NDVI / sensoriamento remoto** (MODIS, Sentinel-2) — mede o estado real da
   lavoura, não uma proxy climática.
 
-Fora do rendimento, ainda rendem:
+Fora do rendimento:
 
-- **Modelo de área com preço** (série CEPEA da soja) — a tendência amortecida
-  atual ignora a resposta da área plantada ao preço.
 - **Previsão sazonal de clima** (INMET/ECMWF) para o cenário do primeiro ano
-  projetado, em vez de só reamostragem do histórico.
-- **Consolidar num relatório** os resultados, o backtest e as limitações — é o
-  entregável natural do projeto neste ponto.
+  projetado, em vez de só reamostragem do histórico — o candidato de maior
+  retorno ainda não testado.
+- O **preço** já foi testado (modelo de área de resposta de oferta) e não ajuda
+  — a elasticidade é baixa demais.
+
+Consolidação: [`RELATORIO.md`](RELATORIO.md) e a versão visual em
+<https://claude.ai/code/artifact/02ed367d-3074-41af-a7f1-93608c51f6d3>.

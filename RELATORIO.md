@@ -118,6 +118,8 @@ A tendência log-linear amortecida por município bate a premissa simples de
 Todas foram testadas no mesmo backtest e **descartadas**. As colunas de dados
 ficam no painel para experimentação — o modelo padrão não as usa.
 
+*No modelo de rendimento:*
+
 | Tentativa | Veredito | Por quê |
 |---|---|---|
 | Índice ENSO / ONI | viés +77 → +109 | Como preditor, piora o viés; como condicionante do Monte Carlo, não muda o erro. A teleconexão ENSO → chuva de verão no RS é fraca — a seca de 2019/20 foi sob El Niño (ONI +0,7). |
@@ -126,8 +128,14 @@ ficam no painel para experimentação — o modelo padrão não as usa.
 | Spline / potência no déficit | RMSE inalterado | A retificação simples já captura a curvatura relevante. |
 | Regressão pela mediana (LAD) | RMSE 620 → 638 | Ao ignorar a magnitude dos grandes erros de seca, ajusta melhor os anos normais e piora os anos ruins. |
 
+*No modelo de área:*
+
+| Tentativa | Veredito | Por quê |
+|---|---|---|
+| Resposta de oferta ao preço (Nerlov) | MAPE 10,7 % → 19,6 % | Elasticidade da área ao preço real da soja é ~0,05 (município) / ~0 (estado). A área do RS é expansão estrutural de longo prazo, com custos afundados; não reage ao preço de um ano. O termo de preço faz o modelo prever um surto de área em 2021/22 (rally de preço) que não aconteceu. |
+
 **O padrão comum:** depois de janelas mensais, índices diários, déficit
-não-linear, alvo em log, ONI e umidade de solo, o modelo de rendimento parece
+não-linear, alvo em log, ONI, umidade de solo e preço, o modelo parece
 **no teto do que os dados públicos gratuitos permitem** para o RS.
 
 ---
@@ -140,8 +148,8 @@ não-linear, alvo em log, ONI e umidade de solo, o modelo de rendimento parece
   municípios distantes de qualquer estação herdam um clima aproximado.
 - **Sem variáveis de manejo** (cultivar, adubação, irrigação), pragas ou tipo de
   solo — sem fonte pública no mesmo nível de granularidade.
-- **Área é premissa**, não previsão condicionada a preço — a resposta de oferta
-  ao preço da soja não está no modelo.
+- **Área projetada por tendência**, não por resposta a preço — o preço foi
+  testado (seção 4) e não ajuda; a expansão da área é estrutural.
 - **Cenário de clima é climatologia** — a projeção do primeiro ano não usa
   previsão sazonal, só reamostragem do histórico.
 
@@ -155,6 +163,7 @@ não-linear, alvo em log, ONI e umidade de solo, o modelo de rendimento parece
 | INMET — dados históricos | Precipitação e temperatura horárias; agregadas a mensal e diário por estação | ZIP anual · 45 estações RS |
 | NOAA / CPC — ONI | Índice El Niño – La Niña por trimestre (testado, fora do modelo) | ASCII |
 | NASA POWER | Umidade do solo mensal — MERRA-2 (testado, fora do modelo) | API JSON, sem auth |
+| SIDRA / IBGE — tabela 1737 | IPCA (deflator para o preço real da soja; testado, fora do modelo) | API REST |
 | kelvins/municipios-brasileiros | Coordenadas dos municípios para o pareamento com estações | CSV no GitHub |
 
 ---
@@ -169,9 +178,12 @@ provavelmente exigem dado pesado ou pago:
 - **NDVI / sensoriamento remoto** (MODIS, Sentinel-2) — mede o estado real da
   lavoura, não uma proxy climática.
 
-Fora do rendimento, ainda rendem:
+Fora do rendimento:
 
-- **Modelo de área com preço** (série CEPEA da soja) — a tendência amortecida
-  atual ignora a resposta da área plantada ao preço.
 - **Previsão sazonal de clima** (INMET/ECMWF) para o cenário do primeiro ano
-  projetado, em vez de só reamostragem do histórico.
+  projetado, em vez de só reamostragem do histórico — o candidato de maior
+  retorno que ainda não foi testado.
+
+O **preço** (real, deflacionado por IPCA) já está no painel (`preco_soja_real`),
+mas o modelo de área de resposta de oferta perde do modelo de tendência no
+backtest — a elasticidade é baixa demais.

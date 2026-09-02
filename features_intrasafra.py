@@ -35,6 +35,11 @@ para experimentação -- ver README):
   - Umidade do solo (umsolo_critico, umsolo_ciclo, umsolo_critico_anom): só se
     nasa_power_umidade_solo.csv existir. Ganho marginal no backtest; a grade
     ~0,5° do MERRA-2 não resolve a seca localizada de 2019/20.
+  - Preço real da soja (preco_soja_real): preço implícito estadual
+    (valor/quantidade do SIDRA) deflacionado pelo IPCA. Testado num modelo de
+    área de resposta de oferta (Nerlov): elasticidade ~0,05, e o modelo com
+    preço perde do modelo de tendência amortecida no backtest. Sempre presente
+    quando o IPCA baixa.
 
 Limitação: o INMET mensal só traz soma de chuva e média/mín/máx de temperatura
 por mês. Os índices de veranico / dias de calor vêm do arquivo diário.
@@ -58,6 +63,9 @@ PATH_SAIDA = "painel_soja_clima_features.csv"
 
 PATH_ONI = "oni_rs.csv"   # cache local do índice ONI
 URL_ONI = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
+
+PATH_IPCA = "ipca_anual.csv"   # cache local do deflator IPCA
+URL_IPCA = "https://apisidra.ibge.gov.br/values/t/1737/n1/1/v/2266/p/all"
 
 LIMIAR_DIA_SECO_MM = 1.0      # dia com menos que isto de chuva = "seco" (veranico)
 LIMIAR_DIA_CALOR_C = 34.0     # dia com máxima acima disto = estresse térmico
@@ -114,6 +122,46 @@ def carregar_oni() -> pd.DataFrame | None:
     oni = djf.merge(son, on="ano", how="left")
     oni.to_csv(PATH_ONI, index=False)
     return oni
+
+
+def carregar_ipca() -> pd.DataFrame | None:
+    """
+    Deflator IPCA anual (média dos 12 meses do número-índice do IBGE, tabela
+    1737). Usado para trazer o preço nominal da soja a valores reais.
+
+    Baixa de URL_IPCA e cacheia em PATH_IPCA. Cai no cache se o download falhar;
+    devolve None se não houver nem download nem cache.
+    """
+    try:
+        resp = requests.get(URL_IPCA, timeout=30)
+        resp.raise_for_status()
+        registros = resp.json()[1:]  # a 1a linha é cabeçalho
+        linhas = [{"ano": int(r["D3C"][:4]), "idx": float(r["V"])}
+                  for r in registros if r.get("V") not in (None, "...", "-")]
+        ipca = (pd.DataFrame(linhas).groupby("ano", as_index=False)["idx"].mean()
+                .rename(columns={"idx": "ipca_idx"}))
+        ipca.to_csv(PATH_IPCA, index=False)
+        return ipca
+    except Exception as e:
+        if Path(PATH_IPCA).exists():
+            print(f"  (download do IPCA falhou: {e} -- usando cache {PATH_IPCA})")
+            return pd.read_csv(PATH_IPCA)
+        print(f"  (download do IPCA falhou e não há cache: {e} -- painel sai sem preço real)")
+        return None
+
+
+def preco_soja_real(painel: pd.DataFrame, ipca: pd.DataFrame) -> pd.DataFrame:
+    """
+    Preço real da soja por ano: preço implícito estadual
+    (soma do valor da produção / soma da quantidade, do SIDRA) deflacionado
+    pelo IPCA para R$ do último ano disponível.
+    """
+    g = painel.groupby("ano")
+    nominal = g["215"].sum() * 1000 / g["214"].sum()   # 215 = valor (mil R$), 214 = qtd (t)
+    d = ipca.set_index("ano")["ipca_idx"].reindex(nominal.index).dropna()
+    base = d.iloc[-1]   # R$ do último ano com dado de soja (ex.: 2023)
+    real = (nominal * (base / d)).dropna()
+    return real.rename("preco_soja_real").reset_index()
 
 
 def carregar_clima_mensal(path: str) -> pd.DataFrame:
@@ -333,6 +381,9 @@ def montar_painel_features() -> pd.DataFrame:
     print("Baixando índice ONI (El Niño / La Niña)...")
     oni = carregar_oni()
 
+    print("Baixando deflator IPCA (IBGE)...")
+    ipca = carregar_ipca()
+
     print("Pareando com municípios e juntando à base de soja...")
     pareamento = pd.read_csv(PATH_PAREAMENTO)
     pareamento = pareamento.rename(columns={"codigo_ibge": "codigo_municipio"})
@@ -348,6 +399,8 @@ def montar_painel_features() -> pd.DataFrame:
     painel = painel.merge(feat, on=["codigo_estacao", "ano"], how="left")
     if oni is not None:
         painel = painel.merge(oni, on="ano", how="left")
+    if ipca is not None:
+        painel = painel.merge(preco_soja_real(painel, ipca), on="ano", how="left")
 
     painel.to_csv(PATH_SAIDA, index=False)
 
@@ -358,6 +411,8 @@ def montar_painel_features() -> pd.DataFrame:
     extras = [c for c in feat.columns if c not in ("codigo_estacao", "ano")]
     if oni is not None:
         extras += ["oni_djf", "oni_son"]
+    if ipca is not None:
+        extras += ["preco_soja_real"]
     for c in extras:
         print(f"  - {c}")
     print("\nPrévia (linhas com features):")
