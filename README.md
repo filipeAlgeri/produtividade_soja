@@ -388,23 +388,18 @@ python eda_soja_clima.py
 
 ## Próximos passos sugeridos
 
-O modelo de **rendimento** parece no teto do que os dados públicos gratuitos
-permitem (RMSE 612, viés +77 kg/ha; ONI e umidade de solo do MERRA-2 já
-testados). Os ganhos restantes provavelmente exigem dado pago ou pesado:
+A lista de candidatos "fáceis" acabou: ONI, umidade de solo (MERRA-2), preço e
+previsão sazonal (via ENSO) foram todos testados no mesmo backtest e **nenhum
+melhorou o modelo** (RMSE 612, viés +77 kg/ha; ver `RELATORIO.md` § 4). O que
+sobra exige dado pesado ou pago:
 
-- **Reanálise de alta resolução** (ERA5-Land ~9 km, via Copernicus CDS, requer
-  cadastro) — umidade de solo e balanço hídrico numa grade que talvez resolva a
-  seca localizada de 2019/20.
+- **ERA5-Land** (~9 km, Copernicus CDS, requer cadastro + NetCDF) — umidade de
+  solo e balanço hídrico numa grade que talvez resolva a seca localizada de
+  2019/20. É o único candidato com chance real de mover o resíduo que resta.
 - **NDVI / sensoriamento remoto** (MODIS, Sentinel-2) — mede o estado real da
   lavoura, não uma proxy climática.
-
-Fora do rendimento:
-
-- **Previsão sazonal de clima** (INMET/ECMWF) para o cenário do primeiro ano
-  projetado, em vez de só reamostragem do histórico — o candidato de maior
-  retorno ainda não testado.
-- O **preço** já foi testado (modelo de área de resposta de oferta) e não ajuda
-  — a elasticidade é baixa demais.
+- **Previsão sazonal dinâmica** (NMME/ECMWF via CDS) — acrescentaria pouco além
+  do ENSO, que já se mostrou fraco; provavelmente não vale o esforço.
 
 Consolidação: [`RELATORIO.md`](RELATORIO.md) e a versão visual em
 <https://claude.ai/code/artifact/02ed367d-3074-41af-a7f1-93608c51f6d3>.

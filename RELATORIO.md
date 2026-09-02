@@ -134,9 +134,15 @@ ficam no painel para experimentação — o modelo padrão não as usa.
 |---|---|---|
 | Resposta de oferta ao preço (Nerlov) | MAPE 10,7 % → 19,6 % | Elasticidade da área ao preço real da soja é ~0,05 (município) / ~0 (estado). A área do RS é expansão estrutural de longo prazo, com custos afundados; não reage ao preço de um ano. O termo de preço faz o modelo prever um surto de área em 2021/22 (rally de preço) que não aconteceu. |
 
+*No cenário Monte Carlo:*
+
+| Tentativa | Veredito | Por quê |
+|---|---|---|
+| Previsão sazonal (via ENSO) | MAE estadual 35 % → 35–36 % | Condicionar a reamostragem de anos de clima ao estado ENSO esperado da safra (`oni_son`, conhecido em setembro — o sinal que uma previsão sazonal traria para o RS) não melhora nada. A previsibilidade sazonal do verão gaúcho é dominada pelo ENSO, e o ENSO já se mostrou fraco aqui; 2019/20 (o erro que importa) foi sob El Niño. Uma previsão dinâmica (NMME/ECMWF) acrescentaria pouco além disso — e exige NetCDF / cadastro. |
+
 **O padrão comum:** depois de janelas mensais, índices diários, déficit
-não-linear, alvo em log, ONI, umidade de solo e preço, o modelo parece
-**no teto do que os dados públicos gratuitos permitem** para o RS.
+não-linear, alvo em log, ONI, umidade de solo, preço e previsão sazonal, o
+modelo parece **no teto do que os dados públicos gratuitos permitem** para o RS.
 
 ---
 
@@ -150,8 +156,9 @@ não-linear, alvo em log, ONI, umidade de solo e preço, o modelo parece
   solo — sem fonte pública no mesmo nível de granularidade.
 - **Área projetada por tendência**, não por resposta a preço — o preço foi
   testado (seção 4) e não ajuda; a expansão da área é estrutural.
-- **Cenário de clima é climatologia** — a projeção do primeiro ano não usa
-  previsão sazonal, só reamostragem do histórico.
+- **Cenário de clima é climatologia** — a projeção reamostra anos históricos
+  uniformemente. Condicionar à previsão sazonal (via ENSO) foi testado e não
+  ajuda (seção 4).
 
 ---
 
@@ -170,20 +177,18 @@ não-linear, alvo em log, ONI, umidade de solo e preço, o modelo parece
 
 ## 7. Próximos passos
 
-O modelo de **rendimento** está no teto do dado gratuito. Os ganhos restantes
-provavelmente exigem dado pesado ou pago:
+A lista de candidatos "fáceis" acabou — ENSO, umidade de solo (MERRA-2), preço
+e previsão sazonal foram todos testados e nenhum ajudou. O que sobra exige dado
+pesado, pago, ou fora do escopo de um exercício de dados públicos:
 
-- **ERA5-Land** (~9 km, Copernicus CDS, requer cadastro) — umidade de solo e
-  balanço hídrico numa grade que talvez resolva 2019/20.
+- **ERA5-Land** (~9 km, Copernicus CDS, requer cadastro + NetCDF) — umidade de
+  solo e balanço hídrico numa grade que talvez resolva a seca localizada de
+  2019/20. É o único candidato com chance real de mover o resíduo que resta.
 - **NDVI / sensoriamento remoto** (MODIS, Sentinel-2) — mede o estado real da
   lavoura, não uma proxy climática.
-
-Fora do rendimento:
-
-- **Previsão sazonal de clima** (INMET/ECMWF) para o cenário do primeiro ano
-  projetado, em vez de só reamostragem do histórico — o candidato de maior
-  retorno que ainda não foi testado.
+- **Previsão sazonal dinâmica** (NMME/ECMWF via CDS) — acrescentaria pouco
+  além do ENSO, que já se mostrou fraco; provavelmente não vale o esforço.
 
 O **preço** (real, deflacionado por IPCA) já está no painel (`preco_soja_real`),
-mas o modelo de área de resposta de oferta perde do modelo de tendência no
-backtest — a elasticidade é baixa demais.
+para quem quiser experimentar; o modelo de área de resposta de oferta perde do
+modelo de tendência no backtest.
