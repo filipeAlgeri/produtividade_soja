@@ -9,6 +9,10 @@ dados 100% públicos (IBGE/SIDRA e INMET), o pipeline cobre o ciclo completo
 — coleta → limpeza → cruzamento espacial → análise exploratória → regressão
 → projeção da safra futura (efeitos fixos + Monte Carlo, com backtesting).
 
+> **Relatório de consolidação** (a projeção, o que o backtest validou, o que não
+> funcionou): [`RELATORIO.md`](RELATORIO.md) · versão visual em
+> <https://claude.ai/code/artifact/02ed367d-3074-41af-a7f1-93608c51f6d3>
+
 ## Pergunta de pesquisa
 
 Quais fatores climáticos explicam a variação de produtividade (kg/ha) de
@@ -29,12 +33,15 @@ orquestrador (`executar_pipeline.py`) roda tudo em sequência.
 
 ```
 1. coleta_soja_sidra.py            -> soja_rs_limpo.csv
-2. coleta_inmet_rs.py               -> inmet_rs/inmet_rs_mensal.csv
+2. coleta_inmet_rs.py               -> inmet_rs/inmet_rs_mensal.csv, inmet_rs_diario.csv
 3. parear_estacoes_municipios.py    -> painel_soja_clima_rs.csv
 4. eda_soja_clima.py                -> eda_output/*.png
 5. modelagem_soja_clima.py          -> modelo_output/*.txt, modelo_output/*.png
 6. features_intrasafra.py           -> painel_soja_clima_features.csv
 7. projecao_soja_clima.py           -> projecao_output/*.csv, projecao_output/*.png
+
+opcional (fora do orquestrador):
+   coleta_umidade_solo.py           -> nasa_power_umidade_solo.csv  (lido pela etapa 6)
 ```
 
 Cada etapa lê o arquivo de saída da etapa anterior — por isso a ordem
@@ -156,24 +163,47 @@ vegetativo dez (Y-1), floração + grão jan–fev (Y), maturação/colheita mar
   nov–mar em relação à média histórica da estação (negativo = safra mais seca
   que o normal daquele local).
 
-Entra: `inmet_rs/inmet_rs_mensal.csv` (+ `inmet_rs_diario.csv` se houver),
-`pareamento_municipio_estacao.csv`, `soja_rs_limpo.csv`. Sai:
-`painel_soja_clima_features.csv` (mesmo formato do painel base + as features).
+Também baixa o **índice ONI** (El Niño / La Niña, NOAA/CPC, cache em
+`oni_rs.csv`) e adiciona `oni_djf` (estado ENSO durante o enchimento de grão) e
+`oni_son` (pré-safra, já conhecido em setembro). E, se
+`nasa_power_umidade_solo.csv` existir (gerado por `coleta_umidade_solo.py`,
+script opcional), adiciona `umsolo_critico` / `umsolo_ciclo` /
+`umsolo_critico_anom` — umidade da zona radicular (NASA POWER).
+
+Entra: `inmet_rs/inmet_rs_mensal.csv` (+ `inmet_rs_diario.csv` e
+`nasa_power_umidade_solo.csv` se houver), `pareamento_municipio_estacao.csv`,
+`soja_rs_limpo.csv`, ONI da web. Sai: `painel_soja_clima_features.csv`.
 
 As contagens de dias (secos, de calor) e a anomalia de chuva do ciclo são
 preditores muito mais fortes de rendimento que os agregados mensais
 equivalentes — um janeiro com 90 mm em 2 dias e 4 semanas de estiagem "passa"
 como mês normal no total mensal, mas não na contagem diária.
 
+**Colunas testadas que NÃO entram no modelo padrão** (ficam no painel para
+experimentação):
+
+- **ONI** — como preditor de rendimento piorou o viés do backtest
+  (+77 → +109 kg/ha); como condicionante do Monte Carlo (reamostrar anos com
+  ENSO parecido ao da safra-alvo) não mudou o erro (MAE ≈ 35 %).
+- **Umidade do solo (NASA POWER)** — RMSE/MAE inalterados (612 / 481), viés
+  praticamente igual (+77 → +75).
+
+Motivo comum: ambos derivam, direta ou indiretamente, da mesma precipitação que
+o `deficit_hidrico_ciclo_mm` já resume, e na resolução ~0,5° do MERRA-2 não
+resolvem a seca localizada de 2019/20 (que, ainda por cima, foi sob El Niño).
+Depois de janelas mensais, índices diários, déficit não-linear, alvo em log,
+ONI e umidade de solo, **o modelo parece no teto do que os dados públicos
+gratuitos permitem** para o RS.
+
 ### Etapa 7 — Projeção futura (`projecao_soja_clima.py`)
 
-Algoritmo de projeção da safra. Decompõe o rendimento em
+Algoritmo de projeção da safra. Decompõe o **log** do rendimento em
 
 ```
-rendimento_it = efeito_fixo_municipio_i
-              + tendencia_tecnologica * ano
-              + resposta_ao_clima(features_it)
-              + residuo_it
+log(rendimento_it) = efeito_fixo_municipio_i
+                   + tendencia_tecnologica * ano
+                   + resposta_ao_clima(features_it)
+                   + residuo_it
 ```
 
 estima os coeficientes por um estimador *within* (efeitos fixos de município,
@@ -181,17 +211,27 @@ implementado na mão para ficar transparente e extrapolável) e projeta os
 próximos anos por **simulação de Monte Carlo**: para cada ano futuro sorteia N
 cenários de clima reamostrando anos históricos completos (preserva a estrutura
 espacial e as correlações entre variáveis de clima de um ano real), roda o
-modelo em cada cenário somando um resíduo reamostrado por município, e agrega
+modelo em cada cenário aplicando um resíduo reamostrado por município, e agrega
 município → estado ponderando pela área colhida projetada. A saída é a
 **distribuição** (P10 / P50 / P90) do rendimento e da produção, não um número
 único.
 
-`resposta_ao_clima` **não é puramente linear**: o melhor conjunto de preditores
-usa `deficit_hidrico_ciclo_mm` = `max(0, −anomalia da chuva nov–mar)` — só o
-*déficit* penaliza; chuva acima do normal não "credita" — e um termo de
-interação `déficit × dias de calor` (seca e calor juntos derrubam mais que a
-soma). É isso que captura o colapso do rendimento na cauda seca, que a resposta
-linear subestimava. As transformações estão em `derivar_features()`.
+A **não-linearidade** vem de duas escolhas, ambas validadas em backtest:
+
+1. **Alvo em log-rendimento** — a resposta ao clima passa a ser *multiplicativa*:
+   uma seca tira ~X % da lavoura, escalando com o potencial do município, em vez
+   de subtrair sempre os mesmos kg/ha. Corrige a super-previsão sistemática das
+   secas (o modelo em nível penalizava pouco os municípios de alto rendimento).
+   `--nivel` volta ao alvo aditivo em kg/ha.
+2. **Déficit hídrico rectificado** — `deficit_hidrico_ciclo_mm` =
+   `max(0, −anomalia da chuva nov–mar)`: só a *falta* de chuva penaliza; chuva
+   acima do normal não "credita". Mais o termo `déficit × dias de calor` (seca e
+   calor juntos derrubam mais que a soma). Em `derivar_features()`.
+
+Testados e **descartados** (não melhoraram o backtest): spline / potência no
+déficit, regressão pela mediana (LAD), e *gradient boosting* nos resíduos — este
+último piorou muito (RMSE 620 → 775), porque árvores não extrapolam para secas
+mais severas que as vistas no treino, que é exatamente onde está o valor.
 
 O conjunto de preditores é escolhido automaticamente, na ordem: (1) déficit
 hídrico não-linear + contagens de dias secos/de calor em dez–fev, se
@@ -208,13 +248,14 @@ simples de média dos últimos 3 anos.
 
 Inclui **backtesting walk-forward** de tudo: treina até o ano T, prevê T com o
 clima *observado* de T (isola a qualidade do modelo da qualidade do cenário de
-clima), e compara o rendimento com dois baselines — persistência e só-tendência
-— e a área com a premissa de média-3-anos.
+clima), e compara o rendimento com dois baselines (persistência e só-tendência)
+e com o alvo alternativo (log vs nível), e a área com a premissa de média-3-anos.
 
 ```bash
 python projecao_soja_clima.py                       # projeta os 3 anos seguintes
 python projecao_soja_clima.py --anos 2024 2025      # anos específicos
 python projecao_soja_clima.py --n-sim 5000          # mais simulações
+python projecao_soja_clima.py --nivel               # modelo aditivo em kg/ha
 python projecao_soja_clima.py --area-fixa           # área = média dos últimos 3 anos
 python projecao_soja_clima.py --sem-backtest        # pula o backtesting
 python projecao_soja_clima.py --painel painel_soja_clima_rs.csv   # força o clima anual
@@ -227,30 +268,28 @@ gráficos `01_projecao_estadual.png` (rendimento, área e produção) e
 
 **Resultado (backtest walk-forward 2016–2023, erro no rendimento municipal):**
 
-| Preditores de clima | RMSE (kg/ha) | MAE (kg/ha) | R² *within* |
-|---|---|---|---|
-| persistência (ano anterior) | 933 | 769 | — |
-| só-tendência (sem clima) | 856 | 723 | — |
-| anual agregado (MVP) | 898 | 768 | 0,02 |
-| intra-safra mensal (janelas fenológicas) | 736 | 604 | 0,44 |
-| intra-safra diário (dias secos + dias de calor, jan–fev) | 692 | 567 | 0,49 |
-| **+ déficit hídrico não-linear (déficit rectificado + déficit × calor)** | **620** | **497** | **0,57** |
+| Modelo de rendimento | RMSE (kg/ha) | MAE (kg/ha) | viés (kg/ha) | erro estadual 2021/22 |
+|---|---|---|---|---|
+| persistência (ano anterior) | 933 | 769 | +136 | +130 % |
+| só-tendência (sem clima) | 900 | 761 | +442 | +108 % |
+| clima anual agregado (MVP), aditivo | 898 | 768 | — | +112 % |
+| janelas fenológicas mensais, aditivo | 736 | 604 | — | — |
+| contagens de dias diárias, aditivo | 692 | 567 | +262 | +74 % |
+| + déficit hídrico não-linear, aditivo | 620 | 497 | +173 | +40 % |
+| **+ alvo em log-rendimento (multiplicativo)** | **612** | **481** | **+77** | **+19 %** |
 
-Cada passo é uma melhoria mensurável fora da amostra:
+Cada passo é uma melhoria mensurável fora da amostra. Os dois últimos são as
+melhorias de não-linearidade: o **déficit hídrico rectificado** (só a falta de
+chuva penaliza) cortou o erro da pior safra (2021/22) de +112 % → +40 %; passar
+o alvo para **log-rendimento** (resposta multiplicativa) cortou o viés
+sistemático quase pela metade (+173 → +77 kg/ha) e a pior safra para +19 %.
 
-- **clima anual** → empata com o baseline de só-tendência (2021 teve a menor
-  chuva anual e o maior rendimento; o total anual não informa nada);
-- **janelas fenológicas mensais** → já ganha de todos os baselines;
-- **contagens de dias diárias** (dias secos / dias com máx > 34 °C) → melhor que
-  os agregados mensais;
-- **déficit hídrico não-linear** → só o quanto a chuva do ciclo ficou *abaixo*
-  do normal penaliza, e seca + calor juntos compõem. Corta o erro da pior safra
-  (2021/22) de **+112 % → +40 %** no total estadual.
+R² *within* (no log-rendimento): 0,59. Resíduo típico ~±24 %.
 
-O que ainda resiste: a seca de 2019/20 (erro estadual ~+50 %). O modelo linear
-por partes reduziu, mas não elimina, a subestimação do colapso sob estresse
-extremo. Próximos candidatos: resposta ainda mais convexa ao déficit, índice
-ENSO/ONI, ou umidade de solo.
+O que ainda resiste: a seca de 2019/20 (erro estadual ~+35 %). Nenhuma forma
+funcional testada (spline, potência, LAD, *gradient boosting*) elimina isso — é
+provavelmente falta de *feature* (umidade de solo, o quão localizada foi a
+seca), não de modelo.
 
 **Projeção de área (backtest walk-forward):**
 
@@ -343,20 +382,21 @@ python eda_soja_clima.py
 
 ## Próximos passos sugeridos
 
-- **Modelo de rendimento não-linear** (gradient boosting com as features
-  intra-safra): o modelo linear por partes empacou em RMSE ~620 e ainda
-  subestima 2019/20. Splines no déficit foram testados e não ajudaram — o teto
-  provável está na resposta linear, não nas features.
-- **Índice ENSO/ONI** como preditor e como condicionante dos cenários Monte
-  Carlo: anos de La Niña derrubam a chuva de verão no RS; é um CSV público,
-  fácil de juntar por safra.
+O modelo de **rendimento** parece no teto do que os dados públicos gratuitos
+permitem (RMSE 612, viés +77 kg/ha; ONI e umidade de solo do MERRA-2 já
+testados). Os ganhos restantes provavelmente exigem dado pago ou pesado:
+
+- **Reanálise de alta resolução** (ERA5-Land ~9 km, via Copernicus CDS, requer
+  cadastro) — umidade de solo e balanço hídrico numa grade que talvez resolva a
+  seca localizada de 2019/20.
+- **NDVI / sensoriamento remoto** (MODIS, Sentinel-2) — mede o estado real da
+  lavoura, não uma proxy climática.
+
+Fora do rendimento, ainda rendem:
+
 - **Modelo de área com preço** (série CEPEA da soja) — a tendência amortecida
   atual ignora a resposta da área plantada ao preço.
 - **Previsão sazonal de clima** (INMET/ECMWF) para o cenário do primeiro ano
   projetado, em vez de só reamostragem do histórico.
-- **Graus-dia e mais janelas diárias** a partir de `inmet_rs_diario.csv` (já
-  disponível): a etapa 6 hoje só usa contagens de dias na janela crítica.
-- Testar efeitos fixos duplos (município + ano) na etapa 5 para separar
-  tendência tecnológica de efeito climático.
-- Incorporar variáveis de solo (IBGE Pedologia) ou NDVI por sensoriamento
-  remoto.
+- **Consolidar num relatório** os resultados, o backtest e as limitações — é o
+  entregável natural do projeto neste ponto.

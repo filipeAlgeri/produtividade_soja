@@ -5,31 +5,35 @@ Projeção Futura da Safra de Soja no RS
 Projeta rendimento (kg/ha) e produção (t) de soja, por município e para o
 estado, para os próximos anos.
 
-Ideia central (decomposição):
+Ideia central (decomposição), por padrão em LOG do rendimento -- a resposta ao
+clima vira multiplicativa (uma seca tira X% da lavoura, escalando com o
+potencial do município) em vez de subtrair sempre os mesmos kg/ha:
 
-    rendimento_it = efeito_fixo_municipio_i
-                  + tendencia_tecnologica * ano
-                  + resposta_ao_clima(features_it)
-                  + residuo_it
+    log(rendimento_it) = efeito_fixo_municipio_i
+                       + tendencia_tecnologica * ano
+                       + resposta_ao_clima(features_it)
+                       + residuo_it
 
 Passos:
   1. Estima os coeficientes por um estimador WITHIN (efeitos fixos de município),
      implementado na mão (demeaning) para ficar transparente e fácil de
-     extrapolar. A tendência tecnológica entra como 'ano' centrado.
+     extrapolar. A tendência tecnológica entra como 'ano' centrado. `--nivel`
+     modela kg/ha (resposta aditiva) em vez de log.
   2. Para cada ano futuro, gera N cenários de clima por reamostragem
      (bootstrap) de anos históricos completos -- assim a estrutura espacial e as
      correlações entre variáveis de clima de um ano real são preservadas.
-  3. Roda o modelo em cada cenário, somando um resíduo reamostrado por município,
-     e agrega município -> estado ponderando pela área colhida projetada.
+  3. Roda o modelo em cada cenário, aplicando um resíduo reamostrado por
+     município (multiplicativo no modo log), e agrega município -> estado
+     ponderando pela área colhida projetada.
   4. Reporta a DISTRIBUIÇÃO (P10 / P50 / P90), não um número único.
-  5. Backtesting walk-forward: treina até o ano T, prevê T+1 com o clima
-     OBSERVADO de T+1 (isola a qualidade do modelo da qualidade do cenário
-     de clima) e compara com baselines ingênuos (persistência e só-tendência).
+  5. Backtesting walk-forward: treina até o ano T, prevê T com o clima OBSERVADO
+     de T (isola a qualidade do modelo da qualidade do cenário de clima) e
+     compara com baselines ingênuos (persistência e só-tendência) e com o outro
+     alvo (log vs nível).
 
-Conjunto de preditores de clima (escolhido automaticamente):
-  - se existir 'painel_soja_clima_features.csv' (etapa 5b, features intra-safra),
-    usa as janelas fenológicas -- muito mais preditivas;
-  - senão, cai no clima anual agregado de 'painel_soja_clima_rs.csv' (MVP).
+Conjunto de preditores de clima (escolhido automaticamente): ver
+CONJUNTOS_FEATURES abaixo -- do mais rico (déficit hídrico não-linear +
+contagens de dias, exige o painel diário) ao clima anual agregado (MVP).
 
 Área colhida futura: tendência log-linear amortecida por município (a razão
 área colhida / plantada é ~1 em todo o RS, então não se modela abandono).
@@ -169,17 +173,23 @@ class ModeloWithin:
     efeito_i      = ybar_i - Xbar_i . beta
 
     X = [features de clima...] + ano centrado em `ano_ref` (tendência tecnológica).
+
+    log_y=True modela log(rendimento): a resposta ao clima passa a ser
+    MULTIPLICATIVA (uma seca tira X% do rendimento, escalando com o potencial do
+    município) em vez de tirar sempre os mesmos kg/ha. É a forma não-linear que
+    melhor extrapola para as secas extremas -- ver o backtest do README.
     """
 
-    def __init__(self, features_clima, ano_ref):
+    def __init__(self, features_clima, ano_ref, log_y: bool = True):
         self.features_clima = list(features_clima)
         self.ano_ref = ano_ref
+        self.log_y = log_y
         self.preditores = self.features_clima + ["ano_c"]
         self.beta = None
         self.efeitos = None
         self.efeito_medio = None
         self.resid_por_municipio = {}
-        self.resid_global = None
+        self.resid_global = None          # resíduos na escala nativa (log se log_y)
         self.r2_within = np.nan
 
     def _montar_X(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -187,12 +197,16 @@ class ModeloWithin:
         X["ano_c"] = np.asarray(df["ano"], dtype=float) - self.ano_ref
         return X[self.preditores]
 
-    def ajustar(self, df: pd.DataFrame) -> "ModeloWithin":
+    def _y(self, df: pd.DataFrame) -> np.ndarray:
         y = df["rendimento_kg_ha"].to_numpy(float)
+        return np.log(y) if self.log_y else y
+
+    def ajustar(self, df: pd.DataFrame) -> "ModeloWithin":
+        y = self._y(df)
         X = self._montar_X(df).to_numpy(float)
         muni = df["codigo_municipio"].to_numpy()
 
-        y_bar = df.groupby("codigo_municipio")["rendimento_kg_ha"].transform("mean").to_numpy(float)
+        y_bar = pd.Series(y).groupby(muni).transform("mean").to_numpy(float)
         X_df = self._montar_X(df)
         X_df["codigo_municipio"] = df["codigo_municipio"].values
         X_bar = X_df.groupby("codigo_municipio").transform("mean").to_numpy(float)
@@ -207,8 +221,7 @@ class ModeloWithin:
         self.efeitos = pd.Series(efeito_linha, index=muni).groupby(level=0).first()
         self.efeito_medio = float(self.efeitos.mean())
 
-        ajustado = efeito_linha + X @ beta
-        resid = y - ajustado
+        resid = y - (efeito_linha + X @ beta)
         self.resid_global = resid
         for cod in np.unique(muni):
             self.resid_por_municipio[cod] = resid[muni == cod]
@@ -219,15 +232,16 @@ class ModeloWithin:
         return self
 
     def prever_media(self, codigos, ano, clima: pd.DataFrame) -> np.ndarray:
-        """Predição determinística (sem resíduo). `clima` deve ter as colunas de
-        self.features_clima, uma linha por município de `codigos`."""
+        """Predição determinística (sem resíduo), em kg/ha. `clima` deve ter as
+        colunas de self.features_clima, uma linha por município de `codigos`."""
         efeitos = np.array([self.efeitos.get(c, self.efeito_medio) for c in codigos])
         X = clima[self.features_clima].to_numpy(float).copy()
         ano_c = np.full((len(codigos), 1), ano - self.ano_ref)
         X = np.hstack([X, ano_c])
-        return efeitos + X @ self.beta.to_numpy()
+        pred = efeitos + X @ self.beta.to_numpy()
+        return np.exp(pred) if self.log_y else pred
 
-    def amostrar_residuo(self, codigos, rng) -> np.ndarray:
+    def _amostrar_residuo(self, codigos, rng) -> np.ndarray:
         out = np.empty(len(codigos))
         for i, c in enumerate(codigos):
             pool = self.resid_por_municipio.get(c)
@@ -235,6 +249,12 @@ class ModeloWithin:
                 pool = self.resid_global
             out[i] = rng.choice(pool)
         return out
+
+    def perturbar(self, media_kg_ha: np.ndarray, codigos, rng) -> np.ndarray:
+        """Aplica um resíduo reamostrado por município à predição média
+        (multiplicativo se log_y, aditivo caso contrário)."""
+        r = self._amostrar_residuo(codigos, rng)
+        return media_kg_ha * np.exp(r) if self.log_y else media_kg_ha + r
 
 
 # ---------------------------------------------------------------------------
@@ -322,7 +342,7 @@ def projetar_area(df: pd.DataFrame, anos_futuros, fixa: bool = False) -> pd.Data
 # Projeção Monte Carlo
 # ---------------------------------------------------------------------------
 
-def projetar(df: pd.DataFrame, modelo: ModeloWithin, anos_futuros,
+def projetar(df: pd.DataFrame, modelo: "ModeloWithin", anos_futuros,
              n_sim: int, features, area_fixa: bool = False, com_residuo: bool = True):
     rng = np.random.default_rng(SEED)
 
@@ -354,7 +374,7 @@ def projetar(df: pd.DataFrame, modelo: ModeloWithin, anos_futuros,
 
             media = modelo.prever_media(municipios, ano, base)
             if com_residuo:
-                media = media + modelo.amostrar_residuo(municipios, rng)
+                media = modelo.perturbar(media, municipios, rng)
             rend_sim[s] = np.clip(media, 0, None)
             area_sim[s] = area_pred * np.exp(rng.normal(0, area_logsd))
 
@@ -399,7 +419,8 @@ def _serie_estadual_observada(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"prod_t_obs": prod, "rend_ponderado_obs": prod * 1000.0 / area})
 
 
-def backtest(df: pd.DataFrame, features, ano_ref: int, primeiro_teste: int):
+def backtest(df: pd.DataFrame, features, ano_ref: int, primeiro_teste: int,
+             log_y: bool = True):
     """
     Para cada ano de teste T: treina em [ANO_INICIO_MODELO, T-1], prevê T com o
     clima OBSERVADO de T. Compara 3 métodos no nível municipal:
@@ -416,8 +437,8 @@ def backtest(df: pd.DataFrame, features, ano_ref: int, primeiro_teste: int):
         if treino["ano"].nunique() < 4 or teste.empty:
             continue
 
-        m = ModeloWithin(features, ano_ref).ajustar(treino)
-        m_tend = ModeloWithin([], ano_ref).ajustar(treino)
+        m = ModeloWithin(features, ano_ref, log_y=log_y).ajustar(treino)
+        m_tend = ModeloWithin([], ano_ref, log_y=log_y).ajustar(treino)
 
         comuns = teste[teste["codigo_municipio"].isin(m.efeitos.index)].copy()
         cods = comuns["codigo_municipio"].to_numpy()
@@ -545,7 +566,11 @@ def main():
                         help="Painel a usar (padrão: features intra-safra se existir, senão o anual)")
     parser.add_argument("--area-fixa", action="store_true",
                         help="Usa área = média dos últimos 3 anos, em vez da tendência amortecida")
+    parser.add_argument("--nivel", action="store_true",
+                        help="Modela o rendimento em kg/ha (resposta aditiva) em vez de "
+                             "log-rendimento (resposta multiplicativa, padrão)")
     args = parser.parse_args()
+    log_y = not args.nivel
 
     DIR_SAIDA.mkdir(exist_ok=True)
 
@@ -568,17 +593,26 @@ def main():
     print(f"Anos a projetar:   {anos_futuros}")
     print(f"Simulações:        {args.n_sim}")
     print(f"Área futura:       {'média dos últimos 3 anos' if args.area_fixa else 'tendência log-linear amortecida'}")
+    print(f"Alvo do modelo:    {'log-rendimento (resposta multiplicativa)' if log_y else 'rendimento kg/ha (resposta aditiva)'}")
 
     # ---- 1. estima o modelo ----
-    modelo = ModeloWithin(features, ano_ref).ajustar(df)
+    modelo = ModeloWithin(features, ano_ref, log_y=log_y).ajustar(df)
     print("\n" + "-" * 70)
     print("COEFICIENTES (estimador within / efeitos fixos de município)")
+    if log_y:
+        print("alvo = log(rendimento): cada coef. é uma variação relativa aproximada")
+        print("(ex.: -0,004 => ~ -0,4% no rendimento por unidade da variável)")
     print("-" * 70)
     for k, v in modelo.beta.items():
-        print(f"  {k:24s} {v:10.3f}")
+        print(f"  {k:26s} {v:12.5f}")
     print(f"\n  R² within: {modelo.r2_within:.3f}   "
-          f"(fração da variação do rendimento DENTRO de cada município explicada)")
-    print(f"  Desvio-padrão dos resíduos: {modelo.resid_global.std():.1f} kg/ha")
+          f"(fração da variação {'do log-rendimento' if log_y else 'do rendimento'} "
+          f"DENTRO de cada município)")
+    if log_y:
+        print(f"  Desvio-padrão dos resíduos: {modelo.resid_global.std():.3f} em log "
+              f"(~ ±{100 * modelo.resid_global.std():.0f}% no rendimento)")
+    else:
+        print(f"  Desvio-padrão dos resíduos: {modelo.resid_global.std():.1f} kg/ha")
 
     # ---- 2. projeção Monte Carlo ----
     proj_muni, proj_estado, municipios = projetar(
@@ -601,7 +635,7 @@ def main():
     # ---- 3. backtesting ----
     if not args.sem_backtest:
         primeiro_teste = max(ANO_INICIO_MODELO + 5, ano_max - 7)
-        bt_muni, bt_estado = backtest(df, features, ano_ref, primeiro_teste)
+        bt_muni, bt_estado = backtest(df, features, ano_ref, primeiro_teste, log_y=log_y)
 
         print("\n" + "-" * 70)
         print("BACKTESTING WALK-FORWARD -- erro no rendimento municipal (kg/ha)")
@@ -609,6 +643,13 @@ def main():
         resumo = (bt_muni.groupby("metodo")[["rmse", "mae", "vies"]]
                   .mean().round(1).reindex(["modelo", "so_tend", "persist"]))
         print(resumo.to_string())
+
+        # o outro alvo, para o usuário ver o efeito da escala do modelo
+        bt_alt, _ = backtest(df, features, ano_ref, primeiro_teste, log_y=not log_y)
+        alt = bt_alt[bt_alt["metodo"] == "modelo"][["rmse", "mae", "vies"]].mean().round(1)
+        rotulo_alt = "aditivo (kg/ha)" if log_y else "multiplicativo (log)"
+        print(f"\n  Para comparar, 'modelo' no alvo {rotulo_alt}: "
+              f"RMSE={alt['rmse']:.0f}  MAE={alt['mae']:.0f}  viés={alt['vies']:+.0f}")
         print("\n  Leitura: 'modelo' só agrega valor se tiver RMSE menor que "
               "'so_tend' e 'persist'.")
 

@@ -18,32 +18,46 @@ pelo SIDRA no ano Y no RS corresponde a:
 
 Entradas:
   - inmet_rs/inmet_rs_mensal.csv        (etapa 2: clima por estação/mês)
+  - inmet_rs/inmet_rs_diario.csv        (etapa 2, opcional: índices diários)
+  - nasa_power_umidade_solo.csv         (opcional: coleta_umidade_solo.py)
   - pareamento_municipio_estacao.csv    (etapa 3: município -> estação)
   - soja_rs_limpo.csv                   (etapa 1: produção por município/ano)
+  - índice ONI da NOAA/CPC              (baixado; cacheado em oni_rs.csv)
 
 Saída:
   - painel_soja_clima_features.csv      (mesmo formato do painel base + colunas
                                          de features intra-safra)
 
-Limitação: o INMET mensal só traz soma de chuva e média/mín/máx de temperatura
-por mês. Sem dado diário não dá para medir veranico (dias secos consecutivos)
-nem dias acima de 34 °C direto -- aqui usamos proxies a partir do mensal
-(nº de meses secos no ciclo, média das máximas mensais). Migrar para o dado
-diário/horário do INMET é a evolução natural.
+Colunas extras testadas e NÃO incorporadas ao modelo padrão (ficam no painel
+para experimentação -- ver README):
+  - ONI (oni_djf, oni_son): teleconexão ENSO -> chuva de verão no RS fraca
+    demais (a seca de 2019/20 foi sob El Niño). Sempre presente.
+  - Umidade do solo (umsolo_critico, umsolo_ciclo, umsolo_critico_anom): só se
+    nasa_power_umidade_solo.csv existir. Ganho marginal no backtest; a grade
+    ~0,5° do MERRA-2 não resolve a seca localizada de 2019/20.
 
-Depende de: pandas, numpy
+Limitação: o INMET mensal só traz soma de chuva e média/mín/máx de temperatura
+por mês. Os índices de veranico / dias de calor vêm do arquivo diário.
+
+Depende de: pandas, numpy, requests
 """
 
+import io
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 
 PATH_CLIMA_MENSAL = "inmet_rs/inmet_rs_mensal.csv"
 PATH_CLIMA_DIARIO = "inmet_rs/inmet_rs_diario.csv"   # opcional (etapa 2 com dado diário)
+PATH_UMIDADE_SOLO = "nasa_power_umidade_solo.csv"    # opcional (coleta_umidade_solo.py)
 PATH_PAREAMENTO = "pareamento_municipio_estacao.csv"
 PATH_SOJA = "soja_rs_limpo.csv"
 PATH_SAIDA = "painel_soja_clima_features.csv"
+
+PATH_ONI = "oni_rs.csv"   # cache local do índice ONI
+URL_ONI = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
 
 LIMIAR_DIA_SECO_MM = 1.0      # dia com menos que isto de chuva = "seco" (veranico)
 LIMIAR_DIA_CALOR_C = 34.0     # dia com máxima acima disto = estresse térmico
@@ -67,6 +81,39 @@ LIMIAR_MES_SECO_MM = 60
 # Só gera features para uma safra/estação se a janela crítica (jan+fev) estiver
 # completa -- sem ela a linha não serve para modelar rendimento.
 MESES_CRITICOS_OBRIGATORIOS = {(1, 0), (2, 0)}
+
+
+def carregar_oni() -> pd.DataFrame | None:
+    """
+    Índice ONI (Oceanic Niño Index, NOAA/CPC) por safra:
+      oni_djf : média DJF (dez Y-1, jan-fev Y) -- ENSO durante o enchimento de grão
+      oni_son : média SON (set-nov Y-1)        -- pré-safra, conhecido em setembro
+
+    Baixa de URL_ONI e cacheia em PATH_ONI. Se o download falhar mas o cache
+    existir, usa o cache. Se nenhum, devolve None (o painel sai sem essas colunas).
+    """
+    texto = None
+    try:
+        resp = requests.get(URL_ONI, timeout=30)
+        resp.raise_for_status()
+        texto = resp.text
+    except Exception as e:
+        if Path(PATH_ONI).exists():
+            print(f"  (download do ONI falhou: {e} -- usando cache {PATH_ONI})")
+            return pd.read_csv(PATH_ONI)
+        print(f"  (download do ONI falhou e não há cache: {e} -- painel sai sem ONI)")
+        return None
+
+    bruto = pd.read_csv(io.StringIO(texto), sep=r"\s+")
+    bruto.columns = ["seas", "ano", "total", "anom"]
+
+    djf = bruto[bruto["seas"] == "DJF"][["ano", "anom"]].rename(columns={"anom": "oni_djf"})
+    son = bruto[bruto["seas"] == "SON"][["ano", "anom"]].rename(columns={"anom": "oni_son"})
+    son["ano"] = son["ano"] + 1   # SON do ano Y-1 pertence à safra Y
+
+    oni = djf.merge(son, on="ano", how="left")
+    oni.to_csv(PATH_ONI, index=False)
+    return oni
 
 
 def carregar_clima_mensal(path: str) -> pd.DataFrame:
@@ -218,6 +265,37 @@ def features_diarias_por_estacao_safra(diario: pd.DataFrame) -> pd.DataFrame:
     return feat
 
 
+def features_umidade_solo(sm: pd.DataFrame) -> pd.DataFrame:
+    """
+    Umidade da zona radicular (GWETROOT, NASA POWER) por (estação, safra Y):
+      umsolo_critico      : média jan-fev (Y)
+      umsolo_ciclo        : média nov(Y-1)-mar(Y)
+      umsolo_critico_anom : desvio de umsolo_critico vs. a média histórica da estação
+    """
+    sm = sm[["codigo_estacao", "ano", "mes", "gwetroot"]].copy()
+    idx = sm.set_index(["codigo_estacao", "ano", "mes"]).sort_index()
+
+    registros = []
+    for est in sm["codigo_estacao"].unique():
+        for Y in range(int(sm["ano"].min()) + 1, int(sm["ano"].max()) + 1):
+            def media(janela):
+                vals = [idx.loc[(est, yy, m), "gwetroot"]
+                        for m, yy in janela if (est, yy, m) in idx.index]
+                return float(np.mean(vals)) if vals else np.nan
+
+            registros.append({
+                "codigo_estacao": est,
+                "ano": Y,
+                "umsolo_critico": media([(1, Y), (2, Y)]),
+                "umsolo_ciclo": media([(11, Y - 1), (12, Y - 1), (1, Y), (2, Y), (3, Y)]),
+            })
+
+    feat = pd.DataFrame(registros)
+    media_est = feat.groupby("codigo_estacao")["umsolo_critico"].transform("mean")
+    feat["umsolo_critico_anom"] = feat["umsolo_critico"] - media_est
+    return feat
+
+
 def montar_painel_features() -> pd.DataFrame:
     for p in (PATH_CLIMA_MENSAL, PATH_PAREAMENTO, PATH_SOJA):
         if not Path(p).exists():
@@ -244,6 +322,17 @@ def montar_painel_features() -> pd.DataFrame:
         print(f"({PATH_CLIMA_DIARIO} não encontrado -- pulando índices diários. "
               f"Rode a etapa 2 para gerá-lo.)")
 
+    if Path(PATH_UMIDADE_SOLO).exists():
+        print("Calculando umidade do solo por safra (NASA POWER)...")
+        feat_s = features_umidade_solo(pd.read_csv(PATH_UMIDADE_SOLO))
+        feat = feat.merge(feat_s, on=["codigo_estacao", "ano"], how="left")
+    else:
+        print(f"({PATH_UMIDADE_SOLO} não encontrado -- pulando umidade do solo. "
+              f"Opcional: rode coleta_umidade_solo.py.)")
+
+    print("Baixando índice ONI (El Niño / La Niña)...")
+    oni = carregar_oni()
+
     print("Pareando com municípios e juntando à base de soja...")
     pareamento = pd.read_csv(PATH_PAREAMENTO)
     pareamento = pareamento.rename(columns={"codigo_ibge": "codigo_municipio"})
@@ -257,6 +346,8 @@ def montar_painel_features() -> pd.DataFrame:
         on="codigo_municipio", how="left",
     )
     painel = painel.merge(feat, on=["codigo_estacao", "ano"], how="left")
+    if oni is not None:
+        painel = painel.merge(oni, on="ano", how="left")
 
     painel.to_csv(PATH_SAIDA, index=False)
 
@@ -264,9 +355,11 @@ def montar_painel_features() -> pd.DataFrame:
     print(f"\nPainel salvo: {PATH_SAIDA} ({len(painel)} linhas, "
           f"{n_com_feat} com features intra-safra)")
     print("\nColunas de features adicionadas:")
-    for c in feat.columns:
-        if c not in ("codigo_estacao", "ano"):
-            print(f"  - {c}")
+    extras = [c for c in feat.columns if c not in ("codigo_estacao", "ano")]
+    if oni is not None:
+        extras += ["oni_djf", "oni_son"]
+    for c in extras:
+        print(f"  - {c}")
     print("\nPrévia (linhas com features):")
     cols_preview = ["municipio", "ano", "112", "precip_critico_mm",
                     "anomalia_precip_critico_mm", "temp_max_critico_c", "meses_secos_ciclo"]
