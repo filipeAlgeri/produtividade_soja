@@ -4,10 +4,11 @@ Pipeline de coleta, tratamento e modelagem de dados públicos para investigar
 como fatores climáticos (precipitação, temperatura, geadas) se relacionam
 com a produtividade das lavouras nos municípios do RS.
 
-Cobre **soja** e **milho** ([`RELATORIO.md`](RELATORIO.md) · [`RELATORIO_milho.md`](RELATORIO_milho.md)); a estrutura é parametrizada por
-cultura (`culturas.py`, flag `--cultura`). **Trigo** é a próxima — ver
-[`PLANO_EXPANSAO_CULTURAS.md`](PLANO_EXPANSAO_CULTURAS.md). O clima (etapa 2)
-é coletado uma vez e compartilhado entre as culturas.
+Cobre **soja**, **milho** e **trigo**, cada um com relatório próprio
+([`RELATORIO.md`](RELATORIO.md) · [`RELATORIO_milho.md`](RELATORIO_milho.md) · [`RELATORIO_trigo.md`](RELATORIO_trigo.md)). A estrutura é parametrizada por
+cultura (`culturas.py`, flag `--cultura`); o roteiro está em
+[`PLANO_EXPANSAO_CULTURAS.md`](PLANO_EXPANSAO_CULTURAS.md). O clima (etapa 2) é
+coletado uma vez e compartilhado entre as culturas.
 
 Projeto criado como exercício prático de estatística aplicada: partindo de
 dados 100% públicos (IBGE/SIDRA e INMET), o pipeline cobre o ciclo completo
@@ -55,7 +56,7 @@ opcional (fora do orquestrador):
 
 Cada etapa lê o arquivo de saída da etapa anterior — por isso a ordem
 importa e todos os scripts devem estar na **mesma pasta**. Todo script que
-depende da cultura aceita `--cultura {soja,milho}` (padrão `soja`).
+depende da cultura aceita `--cultura {soja,milho,trigo}` (padrão `soja`).
 
 ### Etapa 1 — Coleta SIDRA (`coleta_sidra_pam.py`)
 
@@ -330,7 +331,7 @@ pip install requests pandas matplotlib statsmodels linearmodels numpy --break-sy
 
 ```bash
 python executar_pipeline.py                 # soja (padrão)
-python executar_pipeline.py --cultura milho # milho
+python executar_pipeline.py --cultura trigo # milho, trigo, ...
 python executar_pipeline.py --todas         # todas as culturas de culturas.py
 ```
 

@@ -261,24 +261,39 @@ Achados para revisitar (não bloqueiam a fase):
 - Coeficiente de `deficit_x_calor` saiu **positivo** (colinearidade seca×calor);
   candidato a poda num conjunto de features específico do milho.
 
-### Fase 2 — Trigo (o caso estruturalmente diferente)
+### Fase 2 — Trigo (o caso estruturalmente diferente) — **CONCLUÍDA**
 
-- [ ] Preencher `CULTURAS["trigo"]` — janelas **sem deslocamento de ano**,
-      janela crítica set–out, risco = geada + chuva.
-- [ ] Confirmar que a parametrização do deslocamento de ano (Fase 0) funciona
-      com todos os meses em Y — este é o teste real daquela refatoração.
-- [ ] Features novas de **geada na floração** (a partir de `tmin` diário) e de
-      **excesso de chuva na floração/colheita** (sinal negativo). Adicionar a
-      `features_intrasafra` como bloco condicional por cultura.
-- [ ] `coleta_sidra_pam.py --cultura trigo` — cobertura provavelmente restrita
-      ao N/NO; ajustar `ANO_INICIO_MODELO` se o painel ficar raso antes de ~2010.
-- [ ] Pipeline completo + backtest.
-- [ ] **Re-testar o modelo de resposta de oferta ao preço** (`preco_trigo_real`
-      derivado de valor/quantidade do SIDRA, deflacionado por IPCA). Comparar
-      no backtest de área contra a tendência amortecida — hipótese: aqui o preço
-      **ganha** (ao contrário da soja).
-- [ ] **Re-testar ONI** (`oni_son`, `oni_jja`) como preditor de rendimento.
-- [ ] `RELATORIO_trigo.md`.
+Resultado: [`RELATORIO_trigo.md`](RELATORIO_trigo.md). É a cultura onde o clima
+**mais agrega** — modelo RMSE municipal 753 vs só-tendência 885 vs persistência
+1.163. Os quatro coeficientes climáticos batem a teoria (geada, chuva e calor
+todos negativos). A projeção de **área** é o ponto fraco (MAPE ~40 %).
+
+- [x] `CULTURAS["trigo"]` em `culturas.py`: C81 **2716**, cultura de inverno
+      (`perfil="inverno"`, janelas **sem deslocamento de ano**), janela crítica
+      **set–out**, limiar de calor 30 °C, `limiar_geada_c=2 °C`,
+      `regime_area="volatil"`, `alvo_log=False`. Conjuntos via
+      `_conjuntos_features_inverno()`.
+- [x] Deslocamento de ano: a parametrização da Fase 0 funcionou sem tocar em
+      `features_intrasafra` — `intervalo_diario()` / `anos_safra_possiveis()`
+      lidam com todos os meses em Y.
+- [x] Features novas de inverno em `features_intrasafra.py` (bloco condicional
+      `perfil == "inverno"`): `dias_geada_critico_d` (mín. ≤ 2 °C na floração,
+      a partir do `tmin` diário) e `dias_chuva_forte_critico_d`. Coef. da geada:
+      −50 kg/ha por dia. Painéis de soja e milho **inalterados** (byte a byte).
+- [x] `coleta_sidra_pam.py --cultura trigo` → 397 municípios/ano em média,
+      série cheia — **não** ficou rasa, `ano_inicio_modelo=2008` mantido.
+- [x] Pipeline completo + backtest walk-forward.
+- [x] **Preço** (`preco_trigo_real`): testado como feature de **rendimento** e
+      rejeitado (RMSE 753 → 885). O teste que interessa — preço no modelo de
+      **área** (Nerlov) — **não foi feito**: `projetar_area` não tem termo de
+      preço. É o próximo passo prioritário do trigo (ver relatório § 5).
+- [x] **ONI** (`oni_son`): testado como feature de rendimento e **rejeitado**
+      (RMSE 753 → 782, viés −2 → −251). A teleconexão de primavera não ajudou —
+      mesmo veredito da soja no verão.
+- [x] [`RELATORIO_trigo.md`](RELATORIO_trigo.md).
+
+Novos campos em `Cultura` (usados a partir daqui): `perfil`, `limiar_geada_c`,
+`alvo_log`, `testar_preco`, `testar_oni`.
 
 ### Fase 3 — Síntese multicultura (opcional / ganho incremental)
 

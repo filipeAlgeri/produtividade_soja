@@ -1,0 +1,30 @@
+                            OLS Regression Results                            
+==============================================================================
+Dep. Variable:       rendimento_kg_ha   R-squared:                       0.244
+Model:                            OLS   Adj. R-squared:                  0.244
+Method:                 Least Squares   F-statistic:                     452.9
+Date:                Thu, 03 Sep 2026   Prob (F-statistic):               0.00
+Time:                        08:03:20   Log-Likelihood:                -44761.
+No. Observations:                5614   AIC:                         8.953e+04
+Df Residuals:                    5609   BIC:                         8.956e+04
+Df Model:                           4                                         
+Covariance Type:            nonrobust                                         
+===================================================================================
+                      coef    std err          t      P>|t|      [0.025      0.975]
+-----------------------------------------------------------------------------------
+Intercept       -7.871e+04   3541.274    -22.226      0.000   -8.57e+04   -7.18e+04
+precip_total_mm    -0.3661      0.019    -19.777      0.000      -0.402      -0.330
+temp_media_c     -130.4242      7.388    -17.654      0.000    -144.908    -115.941
+meses_com_geada   207.5302     12.766     16.256      0.000     182.504     232.557
+ano                41.6306      1.753     23.748      0.000      38.194      45.067
+==============================================================================
+Omnibus:                       39.546   Durbin-Watson:                   1.965
+Prob(Omnibus):                  0.000   Jarque-Bera (JB):               30.067
+Skew:                           0.085   Prob(JB):                     2.96e-07
+Kurtosis:                       2.684   Cond. No.                     9.75e+05
+==============================================================================
+
+Notes:
+[1] Standard Errors assume that the covariance matrix of the errors is correctly specified.
+[2] The condition number is large, 9.75e+05. This might indicate that there are
+strong multicollinearity or other numerical problems.

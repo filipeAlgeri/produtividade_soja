@@ -269,16 +269,22 @@ def features_diarias_por_estacao_safra(diario: pd.DataFrame, cultura) -> pd.Data
       precip_ciclo_anom_mm   : desvio dessa chuva vs. a média histórica da estação
       chuva_max_1d_colheita_d: maior chuva em 1 dia na colheita
       dias_chuva_forte_colheita_d : dias com chuva > limiar_chuva_forte na colheita
+
+    Só para cultura de inverno (cultura.perfil == "inverno"), adiciona:
+      dias_geada_critico_d    : dias com mínima <= limiar_geada_c na janela crítica
+      dias_chuva_forte_critico_d : dias com chuva > limiar_chuva_forte na janela crítica
     """
     jd = cultura.janelas_diarias
     lim_seco = cultura.limiar_dia_seco_mm
     lim_calor = cultura.limiar_dia_calor_c
     lim_forte = cultura.limiar_chuva_forte_mm
+    inverno = cultura.perfil == "inverno"
 
     diario = diario.copy()
     diario["data"] = pd.to_datetime(diario["data"])
     diario["seco"] = (diario["precip_dia"] < lim_seco) & diario["precip_dia"].notna()
     diario["calor"] = diario["tmax_dia"] > lim_calor
+    diario["geada"] = diario["tmin_dia"] <= cultura.limiar_geada_c
 
     meses_ref = jd["critico"] + jd["decfev"] + jd["ciclo"] + jd["colheita"]
     anos_safra = anos_safra_possiveis(
@@ -298,7 +304,7 @@ def features_diarias_por_estacao_safra(diario: pd.DataFrame, cultura) -> pd.Data
             colheita = bloco.reindex(intervalo_diario(jd["colheita"], Y))
             cobertura_dj = decfev["precip_dia"].notna().sum()
 
-            registros.append({
+            reg = {
                 "codigo_estacao": est,
                 "ano": Y,
                 "dias_secos_critico_d": int(cal_crit["seco"].fillna(False).sum()),
@@ -315,7 +321,16 @@ def features_diarias_por_estacao_safra(diario: pd.DataFrame, cultura) -> pd.Data
                 "dias_chuva_forte_colheita_d": int(
                     (colheita["precip_dia"] > lim_forte).sum()
                 ),
-            })
+            }
+            if inverno:
+                tmin_ok = cal_crit["tmin_dia"].notna().sum() >= MIN_DIAS_CRITICO
+                reg["dias_geada_critico_d"] = (
+                    int(cal_crit["geada"].fillna(False).sum()) if tmin_ok else np.nan
+                )
+                reg["dias_chuva_forte_critico_d"] = int(
+                    (cal_crit["precip_dia"] > lim_forte).sum()
+                )
+            registros.append(reg)
 
     feat = pd.DataFrame(registros)
     media_est = feat.groupby("codigo_estacao")["precip_ciclo_nd_mm"].transform("mean")

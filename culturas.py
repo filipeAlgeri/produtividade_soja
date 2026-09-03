@@ -65,6 +65,41 @@ def _conjuntos_features_verao(janela_critica: str, janela_ampla: str) -> list:
         },
     ]
 
+
+def _conjuntos_features_inverno() -> list:
+    """
+    Conjuntos de preditores para culturas de inverno (trigo). Os riscos são
+    invertidos em relação ao verão: **geada** na floração (set-out) e **excesso
+    de chuva** na floração (giberela) e na colheita (germinação na espiga /
+    queda do número de queda). Seca de verão não se aplica -- não há termo de
+    déficit hídrico rectificado aqui.
+
+    Hipótese da Fase 2 do plano; os coeficientes e a escolha do conjunto são o
+    que o backtest walk-forward decide.
+    """
+    return [
+        {
+            "rotulo": "intra-safra diário (geada na floração + chuva)",
+            "requer": ["dias_geada_critico_d", "precip_critico_mm",
+                       "precip_colheita_mm", "temp_max_critico_c"],
+            "features": ["dias_geada_critico_d", "precip_critico_mm",
+                         "precip_colheita_mm", "temp_max_critico_c"],
+        },
+        {
+            "rotulo": "intra-safra mensal (floração + colheita + geada no ciclo)",
+            "requer": ["precip_critico_mm", "precip_colheita_mm",
+                       "temp_max_critico_c", "meses_geada_ciclo"],
+            "features": ["precip_critico_mm", "precip_colheita_mm",
+                         "temp_max_critico_c", "meses_geada_ciclo"],
+        },
+        {
+            "rotulo": "anual agregado (MVP)",
+            "requer": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
+            "features": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
+        },
+    ]
+
+
 # Códigos de variável da tabela 1612 do SIDRA (Produção Agrícola Municipal).
 # Iguais para qualquer lavoura temporária; só a categoria C81 (o produto) muda.
 RENOMEAR_SIDRA = {
@@ -95,12 +130,21 @@ class Cultura:
     limiar_dia_calor_c: float              # dia com máxima acima disto = estresse térmico
     limiar_mes_seco_mm: float              # mês com menos que isto de chuva = "mês seco"
     limiar_dia_seco_mm: float = 1.0        # dia com menos que isto de chuva = "seco" (veranico)
-    limiar_chuva_forte_mm: float = 25.0    # dia com mais que isto na colheita = risco de perda
+    limiar_chuva_forte_mm: float = 25.0    # dia com mais que isto = chuva forte (risco de perda)
+
+    # "verao"  -> safra a cavaleiro do ano civil (soja, milho); risco = seca + calor
+    # "inverno" -> safra toda dentro do ano Y (trigo); risco = geada + chuva na floração/colheita.
+    #             Ativa as features de geada diária na janela crítica.
+    perfil: str = "verao"
+    limiar_geada_c: float = 2.0            # dia com mínima <= isto = risco de geada (proxy de abrigo; só perfil "inverno")
 
     # Projeção
     conjuntos_features: list = field(default_factory=list)  # preditores de clima, em ordem de preferência
     ano_inicio_modelo: int = 2008          # antes disso o painel do INMET é raso demais
-    regime_area: str = "estavel"           # "expansao" | "estavel" | "volatil" (usado nas mensagens da projeção)
+    regime_area: str = "estavel"           # "expansao" | "estavel" | "volatil" | "declinio" (mensagens da projeção)
+    alvo_log: bool = True                  # modela log(rendimento) (resposta multiplicativa); --nivel força o aditivo
+    testar_preco: bool = False             # projeção imprime backtest com preço real nas features de rendimento
+    testar_oni: bool = False               # projeção imprime backtest com oni_son nas features de rendimento
 
     # ------------------------------------------------------------------
     # Convenção de nomes de arquivo (clima é compartilhado, sem prefixo)
@@ -205,10 +249,55 @@ MILHO = Cultura(
 )
 
 
+# ---------------------------------------------------------------------------
+# TRIGO (em grão) -- cultura de INVERNO. A safra Y fica toda dentro do ano civil
+# Y (nenhum mês com deslocamento -1). Riscos invertidos em relação ao verão:
+#   - geada na floração (set) é O risco -> features de geada diária (tmin);
+#   - excesso de chuva na floração (giberela) e na colheita (germinação na
+#     espiga) -> precip_critico_mm e precip_colheita_mm entram com sinal
+#     negativo, ao contrário da soja;
+#   - dias de calor > limiar são quase irrelevantes (é primavera).
+# Área muito volátil e sensível a preço (decisão anual, baixo custo afundado):
+# testar_preco/testar_oni ligados para a projeção reavaliar os dois no backtest.
+# Categoria C81 = 2716 (confirmada nos metadados da tabela 1612).
+# Cultivado sobretudo no N/NO do estado -- cobertura menor que soja/milho.
+# ---------------------------------------------------------------------------
+TRIGO = Cultura(
+    slug="trigo",
+    nome="Trigo (em grão)",
+    sidra_categoria=2716,
+    janelas={
+        "semeadura": [(6, 0), (7, 0)],
+        "vegetativo": [(8, 0)],               # perfilhamento
+        "critico": [(9, 0), (10, 0)],         # espigamento + floração + início do enchimento
+        "colheita": [(11, 0), (12, 0)],
+    },
+    meses_ciclo=[(6, 0), (7, 0), (8, 0), (9, 0), (10, 0), (11, 0), (12, 0)],
+    meses_criticos_obrigatorios={(9, 0), (10, 0)},
+    janelas_diarias={
+        "critico": [(9, 0), (10, 0)],
+        "decfev": [(8, 0), (9, 0), (10, 0)],              # janela ampla: perfilhamento + floração
+        "ciclo": [(7, 0), (8, 0), (9, 0), (10, 0), (11, 0)],
+        "colheita": [(11, 0), (12, 0)],
+    },
+    limiar_dia_calor_c=30.0,                  # dia quente no enchimento de grão (out) = enchimento abreviado
+    limiar_mes_seco_mm=40,                    # inverno gaúcho é mais seco que o verão
+    limiar_chuva_forte_mm=20.0,
+    perfil="inverno",
+    limiar_geada_c=2.0,
+    ano_inicio_modelo=2008,
+    regime_area="volatil",
+    alvo_log=False,          # no backtest o alvo aditivo tem RMSE e viés bem menores (753/-2 vs 790/-134)
+    testar_preco=True,
+    testar_oni=True,
+    conjuntos_features=_conjuntos_features_inverno(),
+)
+
+
 CULTURAS = {
     "soja": SOJA,
     "milho": MILHO,
-    # "trigo": TRIGO,   # Fase 2
+    "trigo": TRIGO,
 }
 
 

@@ -515,12 +515,12 @@ def main():
     parser.add_argument("--area-fixa", action="store_true",
                         help="Usa área = média dos últimos 3 anos, em vez da tendência amortecida")
     parser.add_argument("--nivel", action="store_true",
-                        help="Modela o rendimento em kg/ha (resposta aditiva) em vez de "
-                             "log-rendimento (resposta multiplicativa, padrão)")
+                        help="Força o rendimento em kg/ha (resposta aditiva). Por padrão o "
+                             "alvo (log ou nível) vem de cultura.alvo_log.")
     args = parser.parse_args()
-    log_y = not args.nivel
 
     cultura = get_cultura(args.cultura)
+    log_y = cultura.alvo_log and not args.nivel
     DIR_SAIDA = cultura.dir_projecao
     DIR_SAIDA.mkdir(parents=True, exist_ok=True)
 
@@ -602,6 +602,29 @@ def main():
               f"RMSE={alt['rmse']:.0f}  MAE={alt['mae']:.0f}  viés={alt['vies']:+.0f}")
         print("\n  Leitura: 'modelo' só agrega valor se tiver RMSE menor que "
               "'so_tend' e 'persist'.")
+
+        # features candidatas ligadas por cultura (ex.: trigo -> preço e ONI)
+        candidatas = []
+        if cultura.testar_oni:
+            candidatas.append(("ONI (oni_son)", "oni_son"))
+        if cultura.testar_preco:
+            candidatas.append((f"preço real ({cultura.path_preco_real})", cultura.path_preco_real))
+        if candidatas:
+            print("\n  Features candidatas -- backtest nas MESMAS linhas, com vs sem:")
+            for rotulo, col in candidatas:
+                if col not in df.columns:
+                    print(f"    {rotulo}: coluna ausente no painel -- pulado")
+                    continue
+                sub = df.dropna(subset=[col])
+                if sub["ano"].nunique() < 6:
+                    print(f"    {rotulo}: poucos anos com o dado -- pulado")
+                    continue
+                b, _ = backtest(sub, features, ano_ref, primeiro_teste, log_y=log_y)
+                x, _ = backtest(sub, features + [col], ano_ref, primeiro_teste, log_y=log_y)
+                bm = b[b["metodo"] == "modelo"][["rmse", "vies"]].mean()
+                xm = x[x["metodo"] == "modelo"][["rmse", "vies"]].mean()
+                print(f"    {rotulo}: RMSE {bm['rmse']:.0f} -> {xm['rmse']:.0f}   "
+                      f"viés {bm['vies']:+.0f} -> {xm['vies']:+.0f}")
 
         print("\n  Erro percentual na produção estadual, por ano:")
         piv = (bt_estado.pivot_table(index="ano_teste", columns="metodo", values="erro_pct")
