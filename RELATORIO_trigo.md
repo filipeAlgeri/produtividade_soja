@@ -27,8 +27,11 @@ C81 2716; INMET). Clima reaproveitado.
 
 **A área projetada é o ponto fraco** (ver § 4): a tendência amortecida
 extrapola a expansão forte de 2020–2022 e projeta ~1,7 Mha para 2024, quando a
-área de fato recuou depois da frustração de 2023. O número de rendimento
-(clima normal) é sólido; o de produção herda o viés da área.
+área de fato recuou depois da frustração de 2023. O modelo Nerlove de preço,
+testado nesta fase, enxerga a quebra de preço de 2023 e projeta ~1,4 Mha para
+2024 (`--area-nerlov`) — mais realista para a safra corrente, mas ele **perde
+da tendência no backtest histórico** e não vira o padrão. O número de
+rendimento (clima normal) é sólido; o de produção herda o viés da área.
 
 ---
 
@@ -121,36 +124,77 @@ são afetados — os painéis dessas culturas ficam byte a byte iguais.
 
 ---
 
-## 4. Limitações
+## 4. O modelo de área com preço (Nerlove) — testado, **não adotado**
 
-- **Área super-projetada** — a tendência amortecida extrapola a expansão
-  2020–2022 e não vê a retração de 2024 pós-frustração de 2023. É o maior erro
-  da projeção de produção. O modelo de **resposta de oferta ao preço** (Nerlov)
-  é o candidato óbvio — e é justamente o que **não foi implementado** aqui
-  (`projetar_area` não tem termo de preço). Para a soja esse modelo perdeu no
-  backtest (elasticidade ~0), mas o trigo é o caso onde ele pode ganhar: é o
-  **próximo passo prioritário** (§ 5).
-- **Preço no modelo de rendimento: testado e rejeitado.** Anexar
-  `preco_trigo_real` às features de rendimento piora tudo (RMSE 753 → 885, viés
-  −2 → +216). Esperado — preço não é driver de rendimento.
-- **ONI: testado e rejeitado.** `oni_son` nas features piora o backtest (RMSE
-  753 → 782, viés −2 → −251). A hipótese de que a teleconexão ENSO seria mais
-  forte na primavera gaúcha **não se confirmou** como ganho preditivo — o
-  mesmo veredito da soja no verão.
-- **Falhas de 2016/2017/2019** (~±25–60 % na produção estadual) — provável
-  falta de feature de doença, acamamento e geada tardia localizada.
-- **Resíduo ±25 %**, clima por proximidade de estação — herdado do pipeline.
+`projecao_clima.py` ganhou um modelo nerloviano de resposta de oferta
+(`ModeloAreaNerlov`, `--area-nerlov`): ajuste parcial com expectativa ingênua
+(preço esperado = preço real do ano anterior) e efeitos fixos de município,
+
+```
+log A_it = μ_i + b_p·log P_{t-1} + b_a·log A_{i,t-1} + b_t·(t − t_ref)
+```
+
+Ligado por `cultura.testar_preco=True`, o backtest de área agora reporta as
+três opções lado a lado.
+
+| Método de área | MAPE municipal | Viés estadual |
+|---|---|---|
+| **Tendência log-linear amortecida** | **39,8 %** | **−4,6 %** |
+| Média dos últimos 3 anos | 51,4 % | −4,9 % |
+| Nerlove (resposta ao preço) | 51,5 % | **+17,3 %** |
+
+**Elasticidade da área ao preço: curto prazo +0,55, longo prazo +1,33**
+(velocidade de ajuste 0,41). Ao contrário da soja (elasticidade ~0), o trigo
+gaúcho **responde forte ao preço** — mas o modelo Nerlove ingênuo:
+
+- **perde no backtest walk-forward** (MAPE 51,5 % vs 39,8 % da tendência), e
+- **super-projeta a área de forma sistemática** (viés +17,3 %): treinado sobre
+  o boom de preço 2020–2022, com elasticidade de longo prazo > 1, ele
+  extrapola expansão sempre que o preço sobe.
+
+O MAPE municipal alto é o problema de fundo: o preço é um sinal **estadual**, e
+não explica *quais* municípios semeiam trigo num dado ano — a decisão local
+depende de rotação, janela do milho safrinha, e clima do outono.
+
+**Onde o preço ajuda:** na projeção *para frente*, com `--area-nerlov`, o
+modelo enxerga a **quebra de preço de 2023** (R$ 1.511 → 802) e projeta
+**contração** da área em 2024 (1,39 Mha, contra 1,67 Mha da tendência) — que é
+o que de fato aconteceu (~1,35 Mha). A tendência amortecida, cega ao preço,
+extrapola o boom.
+
+**Conclusão:** o padrão é o mesmo da soja — o termo de preço não bate a
+tendência no backtest e não vira o modelo de área padrão. Mas o sinal é real e
+grande, e para a *safra corrente* corrige o pior defeito conhecido da
+tendência. Fica disponível via `--area-nerlov` e reportado como cenário.
 
 ---
 
-## 5. Próximos passos
+## 5. Limitações
 
-1. **Modelo de área com preço (Nerlov) para o trigo** — adicionar um termo de
-   elasticidade da área semeada ao preço real defasado em `projetar_area`, com
-   backtest walk-forward contra a tendência amortecida. É a única mudança com
-   chance real de mover o erro de produção do trigo.
+- **Área difícil de projetar** — nenhum dos três métodos passa de MAPE ~40 %.
+  A tendência amortecida (padrão) subestima na virada de ciclo de preço; o
+  Nerlove superestima na média. Ver § 4.
+- **Preço no modelo de rendimento: testado e rejeitado.** Anexar
+  `preco_trigo_real` às features de rendimento piora tudo (RMSE 753 → 885, viés
+  −2 → +216). Esperado — preço não é driver de rendimento.
+- **ONI: testado e rejeitado.** `oni_son` nas features de rendimento piora o
+  backtest (RMSE 753 → 782, viés −2 → −251). A teleconexão de primavera **não
+  se confirmou** como ganho preditivo — mesmo veredito da soja no verão.
+- **Falhas de 2016/2017/2019** (~±25–60 % na produção estadual) — provável
+  falta de feature de doença, acamamento e geada tardia localizada.
+- **Nickell bias** no `b_a` do Nerlove (defasada da dependente + painel curto,
+  T ≈ 15) — a elasticidade de longo prazo (+1,33) é uma estimativa grosseira.
+- **Resíduo de rendimento ±25 %**, clima por proximidade de estação — herdado.
+
+---
+
+## 6. Próximos passos
+
+1. **Nerlove menos ingênuo para a área** — expectativa de preço melhor (média
+   móvel ou futuros), preço no nível **estadual** com um repartidor espacial
+   separado, e correção de Nickell (Arellano–Bond). O sinal existe (elast.
+   0,55); o modelo é que é cru.
 2. Testar `dias_chuva_forte_critico_d` (já no painel) no lugar de
-   `precip_critico_mm` — correlação bruta parecida, pode capturar melhor o
-   evento de giberela.
-3. Feature de **geada tardia** (dias de geada em out, depois do espigamento
-   pleno) separada da geada de set.
+   `precip_critico_mm` — pode capturar melhor o evento de giberela.
+3. Feature de **geada tardia** (dias de geada em out, após o espigamento pleno)
+   separada da geada de set.

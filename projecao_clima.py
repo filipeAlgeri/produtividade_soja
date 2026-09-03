@@ -285,11 +285,108 @@ def projetar_area(df: pd.DataFrame, anos_futuros, fixa: bool = False) -> pd.Data
 
 
 # ---------------------------------------------------------------------------
+# Modelo de área com resposta de oferta ao preço (Nerlove)
+# ---------------------------------------------------------------------------
+#
+# Ajuste parcial nerloviano com expectativa ingênua de preço (preço esperado =
+# preço real do ano anterior) e efeitos fixos de município:
+#
+#   log A_it = mu_i + b_p * log P_{t-1} + b_a * log A_{i,t-1} + b_t * (t - t_ref)
+#
+#   elasticidade de curto prazo = b_p
+#   elasticidade de longo prazo  = b_p / (1 - b_a)
+#   velocidade de ajuste         = 1 - b_a
+#
+# Estimado pelo estimador WITHIN (demeaning por município). Com painel curto
+# (T ~ 15) e defasada da dependente há viés de Nickell (~ -1/T em b_a); para um
+# teste exploratório é aceitável -- o que decide é o backtest walk-forward.
+
+class ModeloAreaNerlov:
+    def __init__(self, ano_ref: int):
+        self.ano_ref = ano_ref
+        self.b = None            # [b_p, b_a, b_t]
+        self.efeitos = None      # mu_i por município
+        self.efeito_medio = None
+        self.resid_sd = 0.10
+        self.elast_curto = np.nan
+        self.elast_longo = np.nan
+        self.velocidade = np.nan
+
+    @staticmethod
+    def _painel(df: pd.DataFrame, precos: pd.Series) -> pd.DataFrame:
+        h = df[df["area_colhida_ha"] > 0][["codigo_municipio", "ano", "area_colhida_ha"]].copy()
+        h = h.sort_values(["codigo_municipio", "ano"])
+        h["log_area"] = np.log(h["area_colhida_ha"].to_numpy(float))
+        h["log_area_lag"] = h.groupby("codigo_municipio")["log_area"].shift(1)
+        h["ano_lag"] = h.groupby("codigo_municipio")["ano"].shift(1)
+        h = h[h["ano"] - h["ano_lag"] == 1]                     # só anos consecutivos
+        h["preco_lag"] = h["ano_lag"].map(precos)               # preço realizado em t-1
+        h = h.dropna(subset=["log_area_lag", "preco_lag"])
+        h["log_preco_lag"] = np.log(h["preco_lag"].to_numpy(float))
+        return h
+
+    def ajustar(self, df: pd.DataFrame, precos: pd.Series) -> "ModeloAreaNerlov":
+        h = self._painel(df, precos)
+        if len(h) < 50 or h["codigo_municipio"].nunique() < 10:
+            raise ValueError("painel insuficiente para o modelo de área Nerlov")
+
+        cols = ["log_preco_lag", "log_area_lag"]
+        X = h[cols].to_numpy(float)
+        X = np.hstack([X, (h["ano"].to_numpy(float) - self.ano_ref)[:, None]])
+        y = h["log_area"].to_numpy(float)
+        muni = h["codigo_municipio"].to_numpy()
+
+        y_bar = pd.Series(y).groupby(muni).transform("mean").to_numpy(float)
+        X_bar = pd.DataFrame(X).groupby(muni).transform("mean").to_numpy(float)
+        b, *_ = np.linalg.lstsq(X - X_bar, y - y_bar, rcond=None)
+        self.b = b
+
+        efeito_linha = y_bar - X_bar @ b
+        self.efeitos = pd.Series(efeito_linha, index=muni).groupby(level=0).first()
+        self.efeito_medio = float(self.efeitos.mean())
+        self.resid_sd = float(np.std(y - (efeito_linha + X @ b))) or 0.10
+
+        self.elast_curto = float(b[0])
+        self.elast_longo = float(b[0] / (1 - b[1])) if b[1] < 1 else np.nan
+        self.velocidade = float(1 - b[1])
+        return self
+
+    def projetar(self, df: pd.DataFrame, anos_futuros, precos: pd.Series) -> pd.DataFrame:
+        """Projeta recursivamente a partir do último ano observado de cada
+        município. Preço futuro desconhecido = último preço real observado."""
+        b_p, b_a, b_t = self.b
+        preco_flat = float(precos.iloc[-1])
+        ult = (df[df["area_colhida_ha"] > 0].sort_values("ano")
+               .groupby("codigo_municipio").tail(1).set_index("codigo_municipio"))
+
+        linhas = []
+        for cod, mu in self.efeitos.items():
+            if cod not in ult.index:
+                continue
+            ano0 = int(ult.loc[cod, "ano"])
+            log_a = float(np.log(ult.loc[cod, "area_colhida_ha"]))
+            for ano in range(ano0 + 1, max(anos_futuros) + 1):
+                p = precos.get(ano - 1, preco_flat)
+                log_a = mu + b_p * np.log(p) + b_a * log_a + b_t * (ano - self.ano_ref)
+                if ano in anos_futuros:
+                    linhas.append({
+                        "codigo_municipio": cod, "ano": ano,
+                        "area_pred": float(np.exp(log_a)),
+                        "area_logsd": self.resid_sd * np.sqrt(max(ano - ano0, 1)),
+                    })
+        return pd.DataFrame(linhas)
+
+
+def projetar_area_nerlov(df, anos_futuros, precos: pd.Series, ano_ref: int) -> pd.DataFrame:
+    return ModeloAreaNerlov(ano_ref).ajustar(df, precos).projetar(df, anos_futuros, precos)
+
+
+# ---------------------------------------------------------------------------
 # Projeção Monte Carlo
 # ---------------------------------------------------------------------------
 
 def projetar(df: pd.DataFrame, modelo: "ModeloWithin", anos_futuros,
-             n_sim: int, features, area_fixa: bool = False, com_residuo: bool = True):
+             n_sim: int, features, area_proj: pd.DataFrame, com_residuo: bool = True):
     rng = np.random.default_rng(SEED)
 
     anos_hist = sorted(df["ano"].unique())
@@ -299,7 +396,6 @@ def projetar(df: pd.DataFrame, modelo: "ModeloWithin", anos_futuros,
     anos_sorteaveis = list(clima_por_ano.keys())
     fallback_medio = clima_fallback.mean()
 
-    area_proj = projetar_area(df, anos_futuros, fixa=area_fixa)
     area_por_ano = {ano: g.set_index("codigo_municipio") for ano, g in area_proj.groupby("ano")}
 
     municipios = sorted(set(modelo.efeitos.index) & set(area_proj["codigo_municipio"]))
@@ -419,11 +515,13 @@ def backtest(df: pd.DataFrame, features, ano_ref: int, primeiro_teste: int,
     return pd.DataFrame(registros), pd.DataFrame(estado_rows)
 
 
-def backtest_area(df: pd.DataFrame, primeiro_teste: int) -> pd.DataFrame:
+def backtest_area(df: pd.DataFrame, primeiro_teste: int, ano_ref: int,
+                  precos: pd.Series | None = None) -> pd.DataFrame:
     """
     Walk-forward só da projeção de área: para cada ano T, projeta a área colhida
     com dados até T-1 e compara com a observada. Confronta a tendência
-    amortecida com a premissa simples (média dos últimos 3 anos).
+    amortecida, a premissa simples (média dos últimos 3 anos) e -- se `precos`
+    for dado -- o modelo Nerlov de resposta de oferta ao preço.
     """
     linhas = []
     for T in [a for a in sorted(df["ano"].unique()) if a >= primeiro_teste]:
@@ -431,9 +529,22 @@ def backtest_area(df: pd.DataFrame, primeiro_teste: int) -> pd.DataFrame:
         obs = df[df["ano"] == T].set_index("codigo_municipio")["area_colhida_ha"]
         if treino["ano"].nunique() < 4 or obs.empty:
             continue
-        for rotulo, fixa in [("tendencia", False), ("media_3anos", True)]:
-            pr = projetar_area(treino, [T], fixa=fixa).set_index("codigo_municipio")["area_pred"]
+
+        metodos = {
+            "tendencia": lambda tr: projetar_area(tr, [T], fixa=False),
+            "media_3anos": lambda tr: projetar_area(tr, [T], fixa=True),
+        }
+        if precos is not None:
+            metodos["nerlov"] = lambda tr: projetar_area_nerlov(tr, [T], precos, ano_ref)
+
+        for rotulo, fn in metodos.items():
+            try:
+                pr = fn(treino).set_index("codigo_municipio")["area_pred"]
+            except ValueError:
+                continue
             comum = obs.index.intersection(pr.index)
+            if comum.empty:
+                continue
             e = (pr.loc[comum] - obs.loc[comum]) / obs.loc[comum]
             linhas.append({
                 "ano_teste": T, "metodo": rotulo,
@@ -514,6 +625,9 @@ def main():
                         help="Painel a usar (padrão: features intra-safra se existir, senão o anual)")
     parser.add_argument("--area-fixa", action="store_true",
                         help="Usa área = média dos últimos 3 anos, em vez da tendência amortecida")
+    parser.add_argument("--area-nerlov", action="store_true",
+                        help="Projeta a área pelo modelo Nerlov de resposta ao preço "
+                             "(exige a coluna de preço real no painel)")
     parser.add_argument("--nivel", action="store_true",
                         help="Força o rendimento em kg/ha (resposta aditiva). Por padrão o "
                              "alvo (log ou nível) vem de cultura.alvo_log.")
@@ -531,6 +645,18 @@ def main():
     ano_ref = int(df["ano"].median())
     anos_futuros = args.anos or [ano_max + 1, ano_max + 2, ano_max + 3]
 
+    # série de preço real (para o modelo de área Nerlov e o teste de preço)
+    precos = None
+    col_preco = cultura.path_preco_real
+    if col_preco in df.columns and df[col_preco].notna().any():
+        precos = (df.dropna(subset=[col_preco]).groupby("ano")[col_preco].first().sort_index())
+
+    if args.area_nerlov and precos is None:
+        raise SystemExit(f"--area-nerlov exige a coluna de preço '{col_preco}' no painel.")
+    area_rotulo = ("Nerlov (resposta ao preço)" if args.area_nerlov
+                   else "média dos últimos 3 anos" if args.area_fixa
+                   else "tendência log-linear amortecida")
+
     print("=" * 70)
     print(f"PROJEÇÃO FUTURA DA SAFRA DE {cultura.nome.upper()} -- RS")
     print("=" * 70)
@@ -542,7 +668,7 @@ def main():
     print(f"Ano de referência: {ano_ref} (centro da tendência)")
     print(f"Anos a projetar:   {anos_futuros}")
     print(f"Simulações:        {args.n_sim}")
-    print(f"Área futura:       {'média dos últimos 3 anos' if args.area_fixa else 'tendência log-linear amortecida'}")
+    print(f"Área futura:       {area_rotulo}")
     print(f"Alvo do modelo:    {'log-rendimento (resposta multiplicativa)' if log_y else 'rendimento kg/ha (resposta aditiva)'}")
 
     # ---- 1. estima o modelo ----
@@ -565,9 +691,17 @@ def main():
         print(f"  Desvio-padrão dos resíduos: {modelo.resid_global.std():.1f} kg/ha")
 
     # ---- 2. projeção Monte Carlo ----
+    if args.area_nerlov:
+        area_proj = projetar_area_nerlov(df, anos_futuros, precos, ano_ref)
+        mn = ModeloAreaNerlov(ano_ref).ajustar(df, precos)
+        print(f"\n  Área Nerlov: elast. curto prazo {mn.elast_curto:+.2f}, "
+              f"longo prazo {mn.elast_longo:+.2f}, velocidade de ajuste {mn.velocidade:.2f}")
+    else:
+        area_proj = projetar_area(df, anos_futuros, fixa=args.area_fixa)
+
     proj_muni, proj_estado, municipios = projetar(
         df, modelo, anos_futuros, n_sim=args.n_sim, features=features,
-        area_fixa=args.area_fixa,
+        area_proj=area_proj,
     )
     proj_muni.to_csv(DIR_SAIDA / "projecao_municipio.csv", index=False)
     proj_estado.to_csv(DIR_SAIDA / "projecao_estadual.csv", index=False)
@@ -635,13 +769,23 @@ def main():
         bt_estado.to_csv(DIR_SAIDA / "backtest_estadual.csv", index=False)
         grafico_backtest(bt_estado, DIR_SAIDA)
 
-        bt_area = backtest_area(df, primeiro_teste)
+        precos_bt = precos if cultura.testar_preco else None
+        bt_area = backtest_area(df, primeiro_teste, ano_ref, precos=precos_bt)
         if not bt_area.empty:
             print("\n" + "-" * 70)
             print("BACKTESTING DA PROJEÇÃO DE ÁREA COLHIDA")
             print("-" * 70)
-            resumo_area = bt_area.groupby("metodo")[["mape_%", "erro_estadual_%"]].mean().round(2)
+            ordem = [m for m in ["tendencia", "media_3anos", "nerlov"]
+                     if m in bt_area["metodo"].unique()]
+            resumo_area = (bt_area.groupby("metodo")[["mape_%", "erro_estadual_%"]]
+                           .mean().round(2).reindex(ordem))
             print(resumo_area.to_string())
+            if "nerlov" in ordem:
+                mn = ModeloAreaNerlov(ano_ref).ajustar(df, precos)
+                print(f"\n  Nerlov: elast. área/preço curto prazo {mn.elast_curto:+.2f}, "
+                      f"longo prazo {mn.elast_longo:+.2f} (velocidade {mn.velocidade:.2f}). "
+                      "\n  Só vale trocar a projeção de área se 'nerlov' tiver MAPE e |viés| "
+                      "menores que 'tendencia'.")
             if cultura.regime_area == "expansao":
                 print("\n  'erro_estadual_%' negativo e persistente = a premissa de média-3-anos"
                       "\n  subestima a área, que está em expansão; a tendência amortecida corrige.")

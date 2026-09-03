@@ -259,9 +259,15 @@ clima anual agregado de `painel_soja_clima_rs.csv`.
 ancorada no último valor observado, com a inclinação encolhida para a mediana
 estadual (municípios de série curta seguem mais o estado). Como a razão área
 colhida / plantada é ~1,00 em toda a série do RS (mesmo em 2012 e 2022 não caiu
-de 0,97), não se modela abandono de lavoura. Um modelo de resposta de oferta ao
-preço foi testado e perde no backtest (ver acima). `--area-fixa` volta à
-premissa simples de média dos últimos 3 anos.
+de 0,97), não se modela abandono de lavoura. `--area-fixa` volta à premissa
+simples de média dos últimos 3 anos.
+
+Um **modelo Nerlove de resposta de oferta ao preço** (`ModeloAreaNerlov`,
+`--area-nerlov`) está disponível para culturas com `testar_preco=True` (trigo).
+Perde da tendência amortecida no backtest tanto para a soja (elasticidade ~0)
+quanto para o trigo (elasticidade real de ~0,55, mas MAPE 51 % vs 40 % e viés
++17 %). No trigo, ainda assim, capta a virada de preço de 2023 melhor que a
+tendência para a safra corrente — ver [`RELATORIO_trigo.md`](RELATORIO_trigo.md) § 4.
 
 Inclui **backtesting walk-forward** de tudo: treina até o ano T, prevê T com o
 clima *observado* de T (isola a qualidade do modelo da qualidade do cenário de

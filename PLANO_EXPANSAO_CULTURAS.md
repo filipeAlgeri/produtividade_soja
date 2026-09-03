@@ -283,17 +283,22 @@ todos negativos). A projeção de **área** é o ponto fraco (MAPE ~40 %).
 - [x] `coleta_sidra_pam.py --cultura trigo` → 397 municípios/ano em média,
       série cheia — **não** ficou rasa, `ano_inicio_modelo=2008` mantido.
 - [x] Pipeline completo + backtest walk-forward.
-- [x] **Preço** (`preco_trigo_real`): testado como feature de **rendimento** e
-      rejeitado (RMSE 753 → 885). O teste que interessa — preço no modelo de
-      **área** (Nerlov) — **não foi feito**: `projetar_area` não tem termo de
-      preço. É o próximo passo prioritário do trigo (ver relatório § 5).
+- [x] **Preço** (`preco_trigo_real`): testado nas duas frentes.
+      *Rendimento:* rejeitado (RMSE 753 → 885). *Área (Nerlove):* implementado
+      (`ModeloAreaNerlov`, `--area-nerlov`) e **rejeitado no backtest** — MAPE
+      51,5 % vs 39,8 % da tendência, viés +17,3 %. Mas a elasticidade é real e
+      grande (curto prazo +0,55, longo prazo +1,33, contra ~0 da soja), e na
+      projeção *para frente* o modelo capta a quebra de preço de 2023 e projeta
+      contração de área em 2024 (1,39 vs 1,67 Mha da tendência ≈ realidade
+      ~1,35). Fica como cenário via `--area-nerlov`. Ver [`RELATORIO_trigo.md`](RELATORIO_trigo.md) § 4.
 - [x] **ONI** (`oni_son`): testado como feature de rendimento e **rejeitado**
       (RMSE 753 → 782, viés −2 → −251). A teleconexão de primavera não ajudou —
       mesmo veredito da soja no verão.
 - [x] [`RELATORIO_trigo.md`](RELATORIO_trigo.md).
 
 Novos campos em `Cultura` (usados a partir daqui): `perfil`, `limiar_geada_c`,
-`alvo_log`, `testar_preco`, `testar_oni`.
+`alvo_log`, `testar_preco`, `testar_oni`. Novo em `projecao_clima.py`:
+`ModeloAreaNerlov` + `--area-nerlov` + `backtest_area` com a linha `nerlov`.
 
 ### Fase 3 — Síntese multicultura (opcional / ganho incremental)
 
