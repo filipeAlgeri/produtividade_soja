@@ -21,30 +21,24 @@ Todos os gráficos são salvos como PNG na pasta ./eda_output/, prontos para
 incluir num relatório.
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
+import argparse
 from pathlib import Path
 
-PATH_PAINEL = "painel_soja_clima_rs.csv"
-PATH_CLIMA_MENSAL = "inmet_rs/inmet_rs_mensal.csv"  # saída do coleta_inmet_rs.py
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from culturas import RENOMEAR_SIDRA, adicionar_argumento_cultura, get_cultura
+
+PATH_CLIMA_MENSAL = "inmet_rs/inmet_rs_mensal.csv"  # saída do coleta_inmet_rs.py (compartilhado)
 
 # Período com painel de estações relativamente estável. Antes disso a série do
 # INMET tem pouquíssimas estações ativas (ver contagem por ano), o que enviesa
 # qualquer média mensal calculada sobre o arquivo inteiro.
 ANO_INICIO_CLIMATOLOGIA = 2012
 
-DIR_SAIDA = Path("./eda_output")
-DIR_SAIDA.mkdir(exist_ok=True)
-
-# Nomes de coluna mais legíveis (os códigos vêm do SIDRA: ver coleta_soja_sidra.py)
-RENOMEAR_SIDRA = {
-    "109": "area_plantada_ha",
-    "216": "area_colhida_ha",
-    "214": "quantidade_produzida_t",
-    "112": "rendimento_kg_ha",
-    "215": "valor_producao_mil_r",
-}
+DIR_SAIDA = Path("eda_output")   # sobrescrito em __main__ com a subpasta da cultura
+NOME_CULTURA = "soja"            # idem
 
 
 def carregar_painel(path: str) -> pd.DataFrame:
@@ -101,7 +95,7 @@ def evolucao_temporal(df: pd.DataFrame):
     )
     ax.set_xlabel("Ano")
     ax.set_ylabel("Rendimento médio (kg/ha)")
-    ax.set_title("Evolução do rendimento médio de soja no RS (± 1 desvio-padrão)")
+    ax.set_title(f"Evolução do rendimento médio de {NOME_CULTURA} no RS (± 1 desvio-padrão)")
     ax.grid(alpha=0.3)
     fig.tight_layout()
     fig.savefig(DIR_SAIDA / "01_evolucao_temporal.png", dpi=150)
@@ -125,7 +119,7 @@ def dispersao_entre_municipios(df: pd.DataFrame, top_n: int = 15):
     fig, ax = plt.subplots(figsize=(9, 6))
     por_municipio.head(top_n).sort_values().plot(kind="barh", ax=ax, color="#4a7c59")
     ax.set_xlabel("Rendimento médio (kg/ha)")
-    ax.set_title(f"Top {top_n} municípios por rendimento médio de soja")
+    ax.set_title(f"Top {top_n} municípios por rendimento médio de {NOME_CULTURA}")
     fig.tight_layout()
     fig.savefig(DIR_SAIDA / "02_ranking_municipios.png", dpi=150)
     plt.close(fig)
@@ -161,7 +155,7 @@ def ranking_producao_total(df: pd.DataFrame, top_n: int = 15):
         kind="barh", ax=ax, color="#8a6d3b"
     )
     ax.set_xlabel("Produção acumulada (milhões de t)")
-    ax.set_title(f"Top {top_n} municípios por produção total de soja ({anos})")
+    ax.set_title(f"Top {top_n} municípios por produção total de {NOME_CULTURA} ({anos})")
     fig.tight_layout()
     fig.savefig(DIR_SAIDA / "02b_ranking_producao.png", dpi=150)
     plt.close(fig)
@@ -405,7 +399,16 @@ def checagem_multicolinearidade(df: pd.DataFrame):
 
 
 if __name__ == "__main__":
-    df = carregar_painel(PATH_PAINEL)
+    parser = argparse.ArgumentParser(description="Análise exploratória do painel safra x clima")
+    adicionar_argumento_cultura(parser)
+    cultura = get_cultura(parser.parse_args().cultura)
+
+    DIR_SAIDA = cultura.dir_eda
+    DIR_SAIDA.mkdir(parents=True, exist_ok=True)
+    NOME_CULTURA = cultura.nome
+    print(f"Cultura: {cultura.nome}")
+
+    df = carregar_painel(cultura.path_painel_anual)
     estatisticas_descritivas(df)
     evolucao_temporal(df)
     dispersao_entre_municipios(df)

@@ -20,10 +20,14 @@ Passos:
 Resultado final: painel_soja_clima_rs.csv, pronto para regressão/painel.
 """
 
+import argparse
+import io
+
 import numpy as np
 import pandas as pd
 import requests
-import io
+
+from culturas import adicionar_argumento_cultura, get_cultura
 
 # ----------------------------------------------------------------------------
 # Configuração
@@ -32,8 +36,8 @@ import io
 URL_MUNICIPIOS = "https://raw.githubusercontent.com/kelvins/municipios-brasileiros/main/csv/municipios.csv"
 CODIGO_UF_RS = 43
 
-PATH_SOJA = "soja_rs_limpo.csv"                    # saída do coleta_soja_sidra.py
-PATH_CLIMA_MENSAL = "inmet_rs/inmet_rs_mensal.csv"  # saída do coleta_inmet_rs.py
+PATH_CLIMA_MENSAL = "inmet_rs/inmet_rs_mensal.csv"  # saída do coleta_inmet_rs.py (compartilhado)
+PATH_PAREAMENTO = "pareamento_municipio_estacao.csv"  # tabela geográfica, compartilhada
 
 DIST_MAX_KM = 150  # aviso (não filtro) se a estação mais próxima estiver muito longe
 
@@ -142,7 +146,8 @@ def agregar_clima_anual(path_clima_mensal: str) -> pd.DataFrame:
     return anual
 
 
-def montar_painel_final():
+def montar_painel_final(cultura):
+    print(f"Cultura: {cultura.nome}")
     print("Carregando municípios do RS...")
     mun_rs = carregar_municipios_rs()
     print(f"  -> {len(mun_rs)} municípios carregados")
@@ -153,23 +158,23 @@ def montar_painel_final():
 
     print("Pareando municípios com a estação mais próxima...")
     pareamento = parear_municipios_estacoes(mun_rs, estacoes)
-    pareamento.to_csv("pareamento_municipio_estacao.csv", index=False)
+    pareamento.to_csv(PATH_PAREAMENTO, index=False)
     print(f"  -> distância média: {pareamento['dist_km'].mean():.1f} km")
-    print("  -> tabela de pareamento salva em pareamento_municipio_estacao.csv")
+    print(f"  -> tabela de pareamento salva em {PATH_PAREAMENTO}")
 
     print("Agregando clima mensal para anual por estação...")
     clima_anual = agregar_clima_anual(PATH_CLIMA_MENSAL)
 
-    print("Carregando base de produção de soja (SIDRA)...")
-    soja = pd.read_csv(PATH_SOJA)
+    print(f"Carregando base de produção ({cultura.nome}, SIDRA)...")
+    safra = pd.read_csv(cultura.path_sidra_limpo)
     # Ajuste o nome da coluna de código do município se necessário --
-    # confira soja.columns caso dê erro aqui.
-    soja["codigo_municipio"] = soja["codigo_municipio"].astype(str).str[:7].astype(int)
+    # confira safra.columns caso dê erro aqui.
+    safra["codigo_municipio"] = safra["codigo_municipio"].astype(str).str[:7].astype(int)
     # 'ano' precisa ser inteiro nos dois lados do merge com clima_anual
-    soja["ano"] = pd.to_numeric(soja["ano"], errors="coerce").astype(int)
+    safra["ano"] = pd.to_numeric(safra["ano"], errors="coerce").astype(int)
 
-    print("Montando painel final: soja + clima por município/ano...")
-    painel = soja.merge(
+    print("Montando painel final: safra + clima por município/ano...")
+    painel = safra.merge(
         pareamento[["codigo_ibge", "municipio", "codigo_estacao", "dist_km"]],
         left_on="codigo_municipio", right_on="codigo_ibge", how="left"
     )
@@ -180,8 +185,8 @@ def montar_painel_final():
     # Limpeza: remove colunas redundantes que sobram do merge
     painel = painel.drop(columns=["codigo_ibge", "municipio_y"]).rename(columns={"municipio_x": "municipio"})
 
-    painel.to_csv("painel_soja_clima_rs.csv", index=False)
-    print(f"\nPainel final salvo: painel_soja_clima_rs.csv ({len(painel)} linhas)")
+    painel.to_csv(cultura.path_painel_anual, index=False)
+    print(f"\nPainel final salvo: {cultura.path_painel_anual} ({len(painel)} linhas)")
     print("\nPrévia:")
     print(painel.head())
 
@@ -189,4 +194,6 @@ def montar_painel_final():
 
 
 if __name__ == "__main__":
-    montar_painel_final()
+    parser = argparse.ArgumentParser(description="Pareamento município x estação + painel anual safra/clima")
+    adicionar_argumento_cultura(parser)
+    montar_painel_final(get_cultura(parser.parse_args().cultura))

@@ -1,9 +1,10 @@
 """
-Projeção Futura da Safra de Soja no RS
-=======================================
+Projeção Futura da Safra no RS (soja, milho ou trigo)
+====================================================
 
-Projeta rendimento (kg/ha) e produção (t) de soja, por município e para o
-estado, para os próximos anos.
+Projeta rendimento (kg/ha) e produção (t) da cultura escolhida (--cultura), por
+município e para o estado, para os próximos anos. As janelas fenológicas, os
+conjuntos de preditores e o ano inicial de modelagem vêm de culturas.py.
 
 Ideia central (decomposição), por padrão em LOG do rendimento -- a resposta ao
 clima vira multiplicativa (uma seca tira X% da lavoura, escalando com o
@@ -32,8 +33,8 @@ Passos:
      alvo (log vs nível).
 
 Conjunto de preditores de clima (escolhido automaticamente): ver
-CONJUNTOS_FEATURES abaixo -- do mais rico (déficit hídrico não-linear +
-contagens de dias, exige o painel diário) ao clima anual agregado (MVP).
+`conjuntos_features` da cultura em culturas.py -- do mais rico (déficit hídrico
+não-linear + contagens de dias, exige o painel diário) ao clima anual agregado.
 
 Área colhida futura: tendência log-linear amortecida por município (a razão
 área colhida / plantada é ~1 em todo o RS, então não se modela abandono).
@@ -49,60 +50,9 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-PATH_PAINEL_FEATURES = "painel_soja_clima_features.csv"
-PATH_PAINEL_ANUAL = "painel_soja_clima_rs.csv"
-DIR_SAIDA = Path("./projecao_output")
+from culturas import RENOMEAR_SIDRA, adicionar_argumento_cultura, get_cultura
 
-RENOMEAR_SIDRA = {
-    "109": "area_plantada_ha",
-    "216": "area_colhida_ha",
-    "214": "quantidade_produzida_t",
-    "112": "rendimento_kg_ha",
-    "215": "valor_producao_mil_r",
-}
-
-# Conjuntos de preditores de clima, em ordem de preferência. O primeiro cujo
-# painel tiver TODAS as colunas de `requer` é o escolhido; `features` é o que
-# entra no modelo (pode conter colunas derivadas por derivar_features()).
-# Todos foram comparados por backtesting walk-forward (menor RMSE fora da amostra).
-CONJUNTOS_FEATURES = [
-    # Melhor conjunto (backtest). Combina:
-    #  - deficit_hidrico_ciclo_mm: quanto a chuva nov-mar ficou ABAIXO do normal
-    #    da estação (rectified: excesso de chuva não "credita"); é a não-linearidade
-    #    que faltava -- o rendimento desaba na cauda seca, não responde linearmente.
-    #  - deficit_x_calor: seca e calor juntos derrubam mais que a soma dos dois.
-    #  - contagens de dias secos e de dias de calor (máx > 34 °C) em dez-fev.
-    # precip_colheita_mm foi testada e removida: no ano seco a chuva de março não
-    # recupera a lavoura já perdida, e o coeficiente positivo inflava a previsão.
-    {
-        "rotulo": "intra-safra diário + déficit hídrico não-linear",
-        "requer": ["precip_ciclo_anom_mm", "dias_calor_decfev_d",
-                   "dias_secos_decfev_d"],
-        "features": ["deficit_hidrico_ciclo_mm", "deficit_x_calor",
-                     "dias_secos_decfev_d", "dias_calor_decfev_d"],
-    },
-    # Sem os índices de dez-fev: contagens de dias na janela crítica jan-fev.
-    {
-        "rotulo": "intra-safra diário (contagem de dias jan-fev)",
-        "requer": ["dias_secos_critico_d", "dias_calor_critico_d",
-                   "precip_critico_mm", "precip_colheita_mm"],
-        "features": ["dias_secos_critico_d", "dias_calor_critico_d",
-                     "precip_critico_mm", "precip_colheita_mm"],
-    },
-    # Sem o dado diário: janelas fenológicas a partir do clima mensal.
-    {
-        "rotulo": "intra-safra mensal (janelas fenológicas)",
-        "requer": ["precip_critico_mm", "precip_colheita_mm",
-                   "temp_max_critico_c", "meses_secos_ciclo"],
-        "features": ["precip_critico_mm", "precip_colheita_mm",
-                     "temp_max_critico_c", "meses_secos_ciclo"],
-    },
-    {
-        "rotulo": "anual agregado (MVP)",
-        "requer": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
-        "features": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
-    },
-]
+DIR_SAIDA = Path("projecao_output")   # sobrescrito em main() com a subpasta da cultura
 
 
 def derivar_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -117,10 +67,6 @@ def derivar_features(df: pd.DataFrame) -> pd.DataFrame:
             )
     return df
 
-# Antes de ~2008 a série do INMET tem pouquíssimas estações ativas, o que deixa
-# o painel raso e enviesado. Começamos a modelagem a partir daqui.
-ANO_INICIO_MODELO = 2008
-
 # Janela de anos históricos usada para sortear cenários de clima e resíduos.
 JANELA_CENARIOS = 15
 
@@ -131,17 +77,17 @@ SEED = 42
 # Carga e escolha do conjunto de preditores
 # ---------------------------------------------------------------------------
 
-def escolher_painel_e_features(painel_arg: str | None):
+def escolher_painel_e_features(cultura, painel_arg: str | None):
     """Decide qual arquivo e qual conjunto de features usar."""
     if painel_arg:
         caminho = painel_arg
-    elif Path(PATH_PAINEL_FEATURES).exists():
-        caminho = PATH_PAINEL_FEATURES
+    elif Path(cultura.path_painel_features).exists():
+        caminho = cultura.path_painel_features
     else:
-        caminho = PATH_PAINEL_ANUAL
+        caminho = cultura.path_painel_anual
 
     colunas = set(pd.read_csv(caminho, nrows=1).rename(columns=RENOMEAR_SIDRA).columns)
-    for conj in CONJUNTOS_FEATURES:
+    for conj in cultura.conjuntos_features:
         if set(conj["requer"]).issubset(colunas):
             return caminho, conj["rotulo"], conj["features"]
 
@@ -151,12 +97,12 @@ def escolher_painel_e_features(painel_arg: str | None):
     )
 
 
-def carregar_painel(path: str, features: list) -> pd.DataFrame:
+def carregar_painel(path: str, features: list, ano_inicio: int) -> pd.DataFrame:
     df = pd.read_csv(path).rename(columns=RENOMEAR_SIDRA)
     df = derivar_features(df)
     obrigatorias = ["rendimento_kg_ha", "area_colhida_ha"] + features
     df = df.dropna(subset=obrigatorias)
-    df = df[df["ano"] >= ANO_INICIO_MODELO].copy()
+    df = df[df["ano"] >= ano_inicio].copy()
     df = df.sort_values(["codigo_municipio", "ano"]).reset_index(drop=True)
     return df
 
@@ -422,7 +368,7 @@ def _serie_estadual_observada(df: pd.DataFrame) -> pd.DataFrame:
 def backtest(df: pd.DataFrame, features, ano_ref: int, primeiro_teste: int,
              log_y: bool = True):
     """
-    Para cada ano de teste T: treina em [ANO_INICIO_MODELO, T-1], prevê T com o
+    Para cada ano de teste T: treina em [ano_inicio_modelo, T-1], prevê T com o
     clima OBSERVADO de T. Compara 3 métodos no nível municipal:
       - modelo  : efeito fixo + tendência + clima
       - so_tend : efeito fixo + tendência (sem clima)
@@ -525,7 +471,7 @@ def grafico_projecao_estadual(df, estado, dir_saida):
     ax3.plot(estado["ano"], estado["prod_t_p50"] / 1e6, marker="s", color="#b5651d", label="Projeção (mediana)")
     ax3.fill_between(estado["ano"], estado["prod_t_p10"] / 1e6, estado["prod_t_p90"] / 1e6,
                      alpha=0.25, color="#b5651d", label="P10-P90")
-    ax3.set_title("Produção estadual de soja (milhões de t)")
+    ax3.set_title(f"Produção estadual (milhões de t)")
     ax3.set_xlabel("Ano"); ax3.set_ylabel("milhões de t"); ax3.grid(alpha=0.3); ax3.legend()
 
     fig.tight_layout()
@@ -557,7 +503,9 @@ def grafico_backtest(estado_bt, dir_saida):
 # ---------------------------------------------------------------------------
 
 def main():
-    parser = argparse.ArgumentParser(description="Projeção futura da safra de soja no RS")
+    global DIR_SAIDA
+    parser = argparse.ArgumentParser(description="Projeção futura da safra (rendimento, área e produção) no RS")
+    adicionar_argumento_cultura(parser)
     parser.add_argument("--anos", type=int, nargs="+", default=None,
                         help="Anos a projetar (padrão: os 3 anos após o último observado)")
     parser.add_argument("--n-sim", type=int, default=1000, help="Número de simulações Monte Carlo")
@@ -572,17 +520,19 @@ def main():
     args = parser.parse_args()
     log_y = not args.nivel
 
-    DIR_SAIDA.mkdir(exist_ok=True)
+    cultura = get_cultura(args.cultura)
+    DIR_SAIDA = cultura.dir_projecao
+    DIR_SAIDA.mkdir(parents=True, exist_ok=True)
 
-    caminho, rotulo_feat, features = escolher_painel_e_features(args.painel)
-    df = carregar_painel(caminho, features)
+    caminho, rotulo_feat, features = escolher_painel_e_features(cultura, args.painel)
+    df = carregar_painel(caminho, features, cultura.ano_inicio_modelo)
 
     ano_max = int(df["ano"].max())
     ano_ref = int(df["ano"].median())
     anos_futuros = args.anos or [ano_max + 1, ano_max + 2, ano_max + 3]
 
     print("=" * 70)
-    print("PROJEÇÃO FUTURA DA SAFRA DE SOJA -- RS")
+    print(f"PROJEÇÃO FUTURA DA SAFRA DE {cultura.nome.upper()} -- RS")
     print("=" * 70)
     print(f"Painel:            {caminho}")
     print(f"Preditores clima:  {rotulo_feat}")
@@ -634,7 +584,7 @@ def main():
 
     # ---- 3. backtesting ----
     if not args.sem_backtest:
-        primeiro_teste = max(ANO_INICIO_MODELO + 5, ano_max - 7)
+        primeiro_teste = max(cultura.ano_inicio_modelo + 5, ano_max - 7)
         bt_muni, bt_estado = backtest(df, features, ano_ref, primeiro_teste, log_y=log_y)
 
         print("\n" + "-" * 70)
@@ -669,8 +619,12 @@ def main():
             print("-" * 70)
             resumo_area = bt_area.groupby("metodo")[["mape_%", "erro_estadual_%"]].mean().round(2)
             print(resumo_area.to_string())
-            print("\n  'erro_estadual_%' negativo e persistente = a premissa subestima a área,"
-                  "\n  que cresce ~3%/ano; a tendência amortecida corrige esse viés.")
+            if cultura.regime_area == "expansao":
+                print("\n  'erro_estadual_%' negativo e persistente = a premissa de média-3-anos"
+                      "\n  subestima a área, que está em expansão; a tendência amortecida corrige.")
+            else:
+                print(f"\n  Regime de área desta cultura: '{cultura.regime_area}'. Conferir se a"
+                      "\n  tendência amortecida (que aceita inclinação negativa) bate a média-3-anos.")
             bt_area.to_csv(DIR_SAIDA / "backtest_area.csv", index=False)
 
         print(f"\n  CSVs e gráfico de backtest salvos em: {DIR_SAIDA}/")

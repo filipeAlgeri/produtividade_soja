@@ -1,0 +1,179 @@
+"""
+Configuração por cultura (soja, milho, trigo)
+=============================================
+
+Fonte única de verdade para tudo que muda de uma lavoura para outra: código da
+categoria no SIDRA, janelas fenológicas, limiares de clima, conjuntos de
+preditores da projeção e convenção de nomes de arquivo.
+
+Os scripts do pipeline importam daqui e recebem `--cultura {soja,milho,trigo}`
+(padrão: soja). Nenhuma escolha específica de cultura deve ficar embutida nos
+scripts.
+
+Como a safra é reportada pelo SIDRA no ano Y, cada janela fenológica é uma
+lista de `(mes, deslocamento_de_ano)`:
+  deslocamento -1 = o mês pertence ao ano civil anterior ao da safra colhida
+  deslocamento  0 = o mês pertence ao próprio ano da safra
+
+Ex. soja (safra de verão): a safra Y vai de out/Y-1 a abr/Y.
+    trigo (cultura de inverno): a safra Y fica toda dentro de Y (deslocamento 0).
+"""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# Códigos de variável da tabela 1612 do SIDRA (Produção Agrícola Municipal).
+# Iguais para qualquer lavoura temporária; só a categoria C81 (o produto) muda.
+RENOMEAR_SIDRA = {
+    "109": "area_plantada_ha",
+    "216": "area_colhida_ha",
+    "214": "quantidade_produzida_t",
+    "112": "rendimento_kg_ha",
+    "215": "valor_producao_mil_r",
+}
+VARIAVEIS_SIDRA = "109,216,214,112,215"
+
+
+@dataclass(frozen=True)
+class Cultura:
+    slug: str                              # "soja" | "milho" | "trigo"
+    nome: str                              # rótulo p/ gráficos e relatórios
+    sidra_categoria: int                   # categoria C81 na tabela 1612
+
+    # Janelas fenológicas para as features a partir do clima MENSAL.
+    janelas: dict                          # {nome: [(mes, deslocamento), ...]}
+    meses_ciclo: list                      # [(mes, deslocamento), ...] o ciclo todo
+    meses_criticos_obrigatorios: set       # sem esses meses a linha estação/safra é descartada
+
+    # Janelas para os índices a partir do clima DIÁRIO (veranico, dias de calor,
+    # chuva forte). Mesmas chaves que o script de features espera.
+    janelas_diarias: dict                  # {"critico", "decfev", "ciclo", "colheita"}
+
+    limiar_dia_calor_c: float              # dia com máxima acima disto = estresse térmico
+    limiar_mes_seco_mm: float              # mês com menos que isto de chuva = "mês seco"
+    limiar_dia_seco_mm: float = 1.0        # dia com menos que isto de chuva = "seco" (veranico)
+    limiar_chuva_forte_mm: float = 25.0    # dia com mais que isto na colheita = risco de perda
+
+    # Projeção
+    conjuntos_features: list = field(default_factory=list)  # preditores de clima, em ordem de preferência
+    ano_inicio_modelo: int = 2008          # antes disso o painel do INMET é raso demais
+    regime_area: str = "estavel"           # "expansao" | "estavel" | "volatil" (usado nas mensagens da projeção)
+
+    # ------------------------------------------------------------------
+    # Convenção de nomes de arquivo (clima é compartilhado, sem prefixo)
+    # ------------------------------------------------------------------
+    @property
+    def path_sidra_bruto(self) -> str:
+        return f"{self.slug}_rs_bruto.csv"
+
+    @property
+    def path_sidra_limpo(self) -> str:
+        return f"{self.slug}_rs_limpo.csv"
+
+    @property
+    def path_painel_anual(self) -> str:
+        return f"painel_{self.slug}_clima_rs.csv"
+
+    @property
+    def path_painel_features(self) -> str:
+        return f"painel_{self.slug}_clima_features.csv"
+
+    @property
+    def path_preco_real(self) -> str:
+        return f"preco_{self.slug}_real"      # nome da COLUNA de preço real no painel
+
+    @property
+    def dir_eda(self) -> Path:
+        return Path("eda_output") / self.slug
+
+    @property
+    def dir_modelo(self) -> Path:
+        return Path("modelo_output") / self.slug
+
+    @property
+    def dir_projecao(self) -> Path:
+        return Path("projecao_output") / self.slug
+
+
+# ---------------------------------------------------------------------------
+# SOJA -- safra de verão. Janela crítica jan-fev (floração + enchimento de grão).
+# Constantes idênticas às que estavam embutidas em features_intrasafra.py e
+# projecao_soja_clima.py antes da parametrização.
+# ---------------------------------------------------------------------------
+SOJA = Cultura(
+    slug="soja",
+    nome="Soja (em grão)",
+    sidra_categoria=2713,
+    janelas={
+        "semeadura": [(10, -1), (11, -1)],
+        "vegetativo": [(12, -1)],
+        "critico": [(1, 0), (2, 0)],          # floração + enchimento de grão
+        "colheita": [(3, 0), (4, 0)],
+    },
+    meses_ciclo=[(10, -1), (11, -1), (12, -1), (1, 0), (2, 0), (3, 0), (4, 0)],
+    meses_criticos_obrigatorios={(1, 0), (2, 0)},
+    janelas_diarias={
+        "critico": [(1, 0), (2, 0)],
+        "decfev": [(12, -1), (1, 0), (2, 0)],
+        "ciclo": [(11, -1), (12, -1), (1, 0), (2, 0), (3, 0)],
+        "colheita": [(3, 0), (4, 0)],
+    },
+    limiar_dia_calor_c=34.0,
+    limiar_mes_seco_mm=60,
+    ano_inicio_modelo=2008,
+    regime_area="expansao",
+    conjuntos_features=[
+        # Melhor conjunto (backtest). deficit_hidrico_ciclo_mm e deficit_x_calor
+        # são derivados em projecao_clima.derivar_features().
+        {
+            "rotulo": "intra-safra diário + déficit hídrico não-linear",
+            "requer": ["precip_ciclo_anom_mm", "dias_calor_decfev_d",
+                       "dias_secos_decfev_d"],
+            "features": ["deficit_hidrico_ciclo_mm", "deficit_x_calor",
+                         "dias_secos_decfev_d", "dias_calor_decfev_d"],
+        },
+        {
+            "rotulo": "intra-safra diário (contagem de dias jan-fev)",
+            "requer": ["dias_secos_critico_d", "dias_calor_critico_d",
+                       "precip_critico_mm", "precip_colheita_mm"],
+            "features": ["dias_secos_critico_d", "dias_calor_critico_d",
+                         "precip_critico_mm", "precip_colheita_mm"],
+        },
+        {
+            "rotulo": "intra-safra mensal (janelas fenológicas)",
+            "requer": ["precip_critico_mm", "precip_colheita_mm",
+                       "temp_max_critico_c", "meses_secos_ciclo"],
+            "features": ["precip_critico_mm", "precip_colheita_mm",
+                         "temp_max_critico_c", "meses_secos_ciclo"],
+        },
+        {
+            "rotulo": "anual agregado (MVP)",
+            "requer": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
+            "features": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
+        },
+    ],
+)
+
+
+CULTURAS = {
+    "soja": SOJA,
+    # "milho": MILHO,   # Fase 1
+    # "trigo": TRIGO,   # Fase 2
+}
+
+
+def get_cultura(slug: str) -> Cultura:
+    if slug not in CULTURAS:
+        disponiveis = ", ".join(sorted(CULTURAS))
+        raise SystemExit(
+            f"Cultura '{slug}' não configurada em culturas.py. Disponíveis: {disponiveis}"
+        )
+    return CULTURAS[slug]
+
+
+def adicionar_argumento_cultura(parser) -> None:
+    """Adiciona `--cultura` de forma padronizada a um argparse.ArgumentParser."""
+    parser.add_argument(
+        "--cultura", default="soja", choices=sorted(CULTURAS),
+        help="Cultura a processar (padrão: soja)",
+    )

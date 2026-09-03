@@ -1,8 +1,13 @@
-# Produtividade de Soja x Clima no Rio Grande do Sul
+# Produtividade Agrícola x Clima no Rio Grande do Sul
 
 Pipeline de coleta, tratamento e modelagem de dados públicos para investigar
 como fatores climáticos (precipitação, temperatura, geadas) se relacionam
-com a produtividade de soja nos municípios do RS.
+com a produtividade das lavouras nos municípios do RS.
+
+Cobre **soja** hoje; a estrutura é parametrizada por cultura (`culturas.py`,
+flag `--cultura`) para receber **milho** e **trigo** — ver
+[`PLANO_EXPANSAO_CULTURAS.md`](PLANO_EXPANSAO_CULTURAS.md). O clima (etapa 2)
+é coletado uma vez e compartilhado entre as culturas.
 
 Projeto criado como exercício prático de estatística aplicada: partindo de
 dados 100% públicos (IBGE/SIDRA e INMET), o pipeline cobre o ciclo completo
@@ -30,34 +35,39 @@ soja entre municípios do RS e ao longo dos anos?
 ## Estrutura do pipeline
 
 O projeto é dividido em 7 etapas, cada uma com seu próprio script. Um
-orquestrador (`executar_pipeline.py`) roda tudo em sequência.
+orquestrador (`executar_pipeline.py`) roda tudo em sequência. Os caminhos
+abaixo são para `--cultura soja` (padrão); `<c>` = slug da cultura.
 
 ```
-1. coleta_soja_sidra.py            -> soja_rs_limpo.csv
-2. coleta_inmet_rs.py               -> inmet_rs/inmet_rs_mensal.csv, inmet_rs_diario.csv
-3. parear_estacoes_municipios.py    -> painel_soja_clima_rs.csv
-4. eda_soja_clima.py                -> eda_output/*.png
-5. modelagem_soja_clima.py          -> modelo_output/*.txt, modelo_output/*.png
-6. features_intrasafra.py           -> painel_soja_clima_features.csv
-7. projecao_soja_clima.py           -> projecao_output/*.csv, projecao_output/*.png
+0. culturas.py            -> configuração por cultura (categoria SIDRA, janelas
+                             fenológicas, limiares, conjuntos de features)
+1. coleta_sidra_pam.py            -> <c>_rs_limpo.csv
+2. coleta_inmet_rs.py             -> inmet_rs/inmet_rs_mensal.csv, inmet_rs_diario.csv   (compartilhado)
+3. parear_estacoes_municipios.py  -> pareamento_municipio_estacao.csv (compart.), painel_<c>_clima_rs.csv
+4. eda_clima.py                   -> eda_output/<c>/*.png
+5. modelagem_clima.py             -> modelo_output/<c>/*.txt, *.png
+6. features_intrasafra.py         -> painel_<c>_clima_features.csv
+7. projecao_clima.py              -> projecao_output/<c>/*.csv, *.png
 
 opcional (fora do orquestrador):
-   coleta_umidade_solo.py           -> nasa_power_umidade_solo.csv  (lido pela etapa 6)
+   coleta_umidade_solo.py         -> nasa_power_umidade_solo.csv  (compartilhado; lido pela etapa 6)
 ```
 
 Cada etapa lê o arquivo de saída da etapa anterior — por isso a ordem
-importa e todos os scripts devem estar na **mesma pasta**.
+importa e todos os scripts devem estar na **mesma pasta**. Todo script que
+depende da cultura aceita `--cultura {soja}` (padrão `soja`).
 
-### Etapa 1 — Coleta SIDRA (`coleta_soja_sidra.py`)
+### Etapa 1 — Coleta SIDRA (`coleta_sidra_pam.py`)
 
-Baixa, via API do SIDRA, a série histórica de produção de soja por
-município do RS (área plantada, área colhida, quantidade produzida,
-rendimento médio e valor da produção), ano a ano, e consolida num único
-CSV em formato "largo" (uma linha por município/ano).
+Baixa, via API do SIDRA (tabela 1612, Produção Agrícola Municipal), a série
+histórica de produção da cultura por município do RS (área plantada, área
+colhida, quantidade produzida, rendimento médio e valor da produção), ano a
+ano, e consolida num único CSV em formato "largo" (uma linha por município/ano).
 
-- Ajuste `ANO_INICIO` e `ANO_FIM` no topo do script para mudar o período.
-- Gera dois arquivos: `soja_rs_bruto.csv` (formato cru da API) e
-  `soja_rs_limpo.csv` (pivotado, pronto para análise).
+- A categoria do produto (C81) vem de `culturas.py`. `--cultura soja` usa 2713.
+- Ajuste o período com `--ano-inicio` / `--ano-fim`.
+- Gera `<cultura>_rs_bruto.csv` (formato cru da API) e `<cultura>_rs_limpo.csv`
+  (pivotado, pronto para análise).
 
 ### Etapa 2 — Coleta INMET (`coleta_inmet_rs.py`)
 
@@ -100,7 +110,7 @@ etapas).
   representar bem o município. Isso tende a melhorar com mais estações
   disponíveis na série completa do INMET.
 
-### Etapa 4 — Análise exploratória (`eda_soja_clima.py`)
+### Etapa 4 — Análise exploratória (`eda_clima.py`)
 
 Roda estatística descritiva, evolução temporal do rendimento, ranking de
 municípios, matriz de correlação e scatter plots de rendimento x clima.
@@ -111,7 +121,7 @@ médias por mês — a partir dos dados mensais brutos do INMET
 multicolinearidade entre as variáveis climáticas (relevante para a etapa de
 modelagem).
 
-Salva 7 gráficos em PNG na pasta `eda_output/`:
+Salva 7 gráficos em PNG na pasta `eda_output/<cultura>/`:
 
 | Arquivo | Conteúdo |
 |---|---|
@@ -128,7 +138,7 @@ A climatologia mensal usa apenas o período a partir de
 já é razoavelmente estável, e promedia primeiro por estação-mês para não
 deixar estações com mais registros dominarem a média.
 
-### Etapa 5 — Modelagem (`modelagem_soja_clima.py`)
+### Etapa 5 — Modelagem (`modelagem_clima.py`)
 
 Ajusta dois modelos:
 
@@ -140,7 +150,7 @@ Ajusta dois modelos:
    tipo de dado.
 
 Salva os resumos dos modelos em `.txt` e os gráficos de diagnóstico em
-`.png`, na pasta `modelo_output/`.
+`.png`, na pasta `modelo_output/<cultura>/`.
 
 ### Etapa 6 — Features climáticas intra-safra (`features_intrasafra.py`)
 
@@ -200,7 +210,7 @@ Depois de janelas mensais, índices diários, déficit não-linear, alvo em log,
 ONI, umidade de solo e preço, **o modelo parece no teto do que os dados públicos
 gratuitos permitem** para o RS.
 
-### Etapa 7 — Projeção futura (`projecao_soja_clima.py`)
+### Etapa 7 — Projeção futura (`projecao_clima.py`)
 
 Algoritmo de projeção da safra. Decompõe o **log** do rendimento em
 
@@ -258,16 +268,16 @@ clima), e compara o rendimento com dois baselines (persistência e só-tendênci
 e com o alvo alternativo (log vs nível), e a área com a premissa de média-3-anos.
 
 ```bash
-python projecao_soja_clima.py                       # projeta os 3 anos seguintes
-python projecao_soja_clima.py --anos 2024 2025      # anos específicos
-python projecao_soja_clima.py --n-sim 5000          # mais simulações
-python projecao_soja_clima.py --nivel               # modelo aditivo em kg/ha
-python projecao_soja_clima.py --area-fixa           # área = média dos últimos 3 anos
-python projecao_soja_clima.py --sem-backtest        # pula o backtesting
-python projecao_soja_clima.py --painel painel_soja_clima_rs.csv   # força o clima anual
+python projecao_clima.py                       # projeta os 3 anos seguintes
+python projecao_clima.py --anos 2024 2025      # anos específicos
+python projecao_clima.py --n-sim 5000          # mais simulações
+python projecao_clima.py --nivel               # modelo aditivo em kg/ha
+python projecao_clima.py --area-fixa           # área = média dos últimos 3 anos
+python projecao_clima.py --sem-backtest        # pula o backtesting
+python projecao_clima.py --painel painel_soja_clima_rs.csv   # força o clima anual
 ```
 
-Saídas em `projecao_output/`: `projecao_municipio.csv`, `projecao_estadual.csv`,
+Saídas em `projecao_output/<cultura>/`: `projecao_municipio.csv`, `projecao_estadual.csv`,
 `backtest_municipal.csv`, `backtest_estadual.csv`, `backtest_area.csv` e os
 gráficos `01_projecao_estadual.png` (rendimento, área e produção) e
 `02_backtest_estadual.png`.
@@ -313,18 +323,29 @@ para o número de produção, que se acumula em projeções de vários anos à f
 ### 1. Instalar dependências
 
 ```bash
-pip install requests pandas matplotlib statsmodels linearmodels --break-system-packages
+pip install requests pandas matplotlib statsmodels linearmodels numpy --break-system-packages
 ```
 
 ### 2. Rodar o pipeline completo
 
 ```bash
-python executar_pipeline.py
+python executar_pipeline.py                 # soja (padrão)
+python executar_pipeline.py --cultura milho # outra cultura (quando configurada)
+python executar_pipeline.py --todas         # todas as culturas de culturas.py
 ```
 
 O orquestrador roda as 7 etapas em sequência e confere se cada uma gerou
 o arquivo de saída esperado antes de seguir para a próxima. Se uma etapa
-falhar, o pipeline para e mostra em qual etapa e por quê.
+falhar, o pipeline para e mostra em qual etapa e por quê. A etapa 2 (INMET)
+é compartilhada: se `inmet_rs/inmet_rs_mensal.csv` já existir, é pulada.
+
+### Adicionar uma cultura
+
+Configure uma nova entrada `Cultura(...)` em [`culturas.py`](culturas.py)
+(categoria do SIDRA, janelas fenológicas, limiares, conjuntos de features) e
+adicione-a ao dicionário `CULTURAS`. Nenhum outro arquivo precisa mudar. Ver
+[`PLANO_EXPANSAO_CULTURAS.md`](PLANO_EXPANSAO_CULTURAS.md) para o roteiro de
+milho e trigo.
 
 ### 3. Opções do orquestrador
 
@@ -338,6 +359,9 @@ python executar_pipeline.py --ate 4
 # Rodar só as etapas de projeção (6 e 7), com o painel já pareado
 python executar_pipeline.py --a-partir-de 6
 
+# Outra cultura, reaproveitando o clima do INMET já baixado
+python executar_pipeline.py --cultura milho --a-partir-de 3
+
 # Continuar mesmo se uma etapa falhar (não recomendado em uso normal)
 python executar_pipeline.py --continuar-com-erro
 ```
@@ -348,8 +372,8 @@ Também dá para rodar qualquer script individualmente, desde que o arquivo
 de entrada dele já exista na pasta:
 
 ```bash
-python coleta_soja_sidra.py
-python eda_soja_clima.py
+python coleta_sidra_pam.py --cultura soja
+python eda_clima.py --cultura soja
 ```
 
 ## Solução de problemas

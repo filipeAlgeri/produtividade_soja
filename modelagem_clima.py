@@ -15,28 +15,21 @@ Depende de: statsmodels, linearmodels (para o efeito fixo em painel)
 Instale com: pip install statsmodels linearmodels --break-system-packages
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
+import argparse
 from pathlib import Path
 
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
-from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.stats.diagnostic import het_breuschpagan
+from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.stats.stattools import jarque_bera
 
-PATH_PAINEL = "painel_soja_clima_rs.csv"
-DIR_SAIDA = Path("./modelo_output")
-DIR_SAIDA.mkdir(exist_ok=True)
+from culturas import RENOMEAR_SIDRA, adicionar_argumento_cultura, get_cultura
 
-RENOMEAR_SIDRA = {
-    "109": "area_plantada_ha",
-    "216": "area_colhida_ha",
-    "214": "quantidade_produzida_t",
-    "112": "rendimento_kg_ha",
-    "215": "valor_producao_mil_r",
-}
+DIR_SAIDA = Path("modelo_output")   # sobrescrito em __main__ com a subpasta da cultura
 
 
 def carregar_painel(path: str) -> pd.DataFrame:
@@ -201,7 +194,15 @@ def comparar_modelos(ols_modelo, painel_resultado):
 
 
 if __name__ == "__main__":
-    df = carregar_painel(PATH_PAINEL)
+    parser = argparse.ArgumentParser(description="Modelagem: OLS pooled + painel de efeitos fixos")
+    adicionar_argumento_cultura(parser)
+    cultura = get_cultura(parser.parse_args().cultura)
+
+    DIR_SAIDA = cultura.dir_modelo
+    DIR_SAIDA.mkdir(parents=True, exist_ok=True)
+    print(f"Cultura: {cultura.nome}")
+
+    df = carregar_painel(cultura.path_painel_anual)
 
     ols_modelo = rodar_ols_pooled(df)
     diagnosticar_residuos(ols_modelo, df)
