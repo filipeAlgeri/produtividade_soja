@@ -5,10 +5,12 @@ como fatores climáticos (precipitação, temperatura, geadas) se relacionam
 com a produtividade das lavouras nos municípios do RS.
 
 Cobre **soja**, **milho** e **trigo**, cada um com relatório próprio
-([`RELATORIO.md`](RELATORIO.md) · [`RELATORIO_milho.md`](RELATORIO_milho.md) · [`RELATORIO_trigo.md`](RELATORIO_trigo.md)). A estrutura é parametrizada por
-cultura (`culturas.py`, flag `--cultura`); o roteiro está em
-[`PLANO_EXPANSAO_CULTURAS.md`](PLANO_EXPANSAO_CULTURAS.md). O clima (etapa 2) é
-coletado uma vez e compartilhado entre as culturas.
+([`RELATORIO.md`](RELATORIO.md) · [`RELATORIO_milho.md`](RELATORIO_milho.md) ·
+[`RELATORIO_trigo.md`](RELATORIO_trigo.md)) e uma síntese comparativa
+([`RELATORIO_multicultura.md`](RELATORIO_multicultura.md) · [versão visual](https://claude.ai/code/artifact/4aa00818-9b82-4973-8673-53d673ab0131)).
+A estrutura é parametrizada por cultura (`culturas.py`, flag `--cultura`); o
+roteiro está em [`PLANO_EXPANSAO_CULTURAS.md`](PLANO_EXPANSAO_CULTURAS.md). O
+clima (etapa 2) é coletado uma vez e compartilhado entre as culturas.
 
 Projeto criado como exercício prático de estatística aplicada: partindo de
 dados 100% públicos (IBGE/SIDRA e INMET), o pipeline cobre o ciclo completo
@@ -52,6 +54,7 @@ abaixo são para `--cultura soja` (padrão); `<c>` = slug da cultura.
 
 opcional (fora do orquestrador):
    coleta_umidade_solo.py         -> nasa_power_umidade_solo.csv  (compartilhado; lido pela etapa 6)
+   sintese_multicultura.py        -> sintese_output/*  (consolida soja + milho + trigo; roda após os 3 pipelines)
 ```
 
 Cada etapa lê o arquivo de saída da etapa anterior — por isso a ordem

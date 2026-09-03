@@ -300,17 +300,29 @@ Novos campos em `Cultura` (usados a partir daqui): `perfil`, `limiar_geada_c`,
 `alvo_log`, `testar_preco`, `testar_oni`. Novo em `projecao_clima.py`:
 `ModeloAreaNerlov` + `--area-nerlov` + `backtest_area` com a linha `nerlov`.
 
-### Fase 3 — Síntese multicultura (opcional / ganho incremental)
+### Fase 3 — Síntese multicultura — **CONCLUÍDA** (menos o modelo de alocação de área)
 
-- [ ] Relatório consolidado comparando as três projeções e os drivers de clima
-      dominantes de cada uma (uma tabela: cultura × feature × coeficiente).
-- [ ] Artifact visual único com as três projeções (o projeto já mantém a versão
-      visual do `RELATORIO.md`).
-- [ ] **Competição por área** entre culturas: soja vs. milho grão pela área de
-      verão; trigo como 2ª safra sobre a soja. Um painel município-ano-cultura
-      permitiria um modelo simples de alocação de área (share da área agrícola
-      total). Isso é pesquisa nova, não só extensão — deixar por último.
-- [ ] Avaliar `--todas` no orquestrador rodando de ponta a ponta num comando.
+Resultado: [`RELATORIO_multicultura.md`](RELATORIO_multicultura.md) +
+[versão visual](https://claude.ai/code/artifact/4aa00818-9b82-4973-8673-53d673ab0131).
+Script: `sintese_multicultura.py` (saídas em `sintese_output/`).
+
+- [x] Relatório consolidado: tabela comparativa dos modelos (R² *within*, RMSE
+      vs. baselines, MAPE de área) e tabela cultura × driver de clima ×
+      coeficiente. A **inversão de sinal da chuva** (verão penaliza a falta,
+      inverno penaliza o excesso) é o achado central.
+- [x] Artifact visual único — gráfico de área das três culturas 2000–2026,
+      tabela de projeções com faixa P10–P90, painel verão/inverno dos drivers,
+      e os três indicadores de competição por área.
+- [x] **Competição por área** (análise exploratória, não modelo): a
+      participação do milho na área de verão caiu de 33 % (2000) para 11 %
+      (2023); a razão trigo/soja subiu de 18 % para 23 %; a substituição
+      soja↔milho no nível municipal é fraca (r mediano −0,10) mas negativa em
+      61 % dos 413 municípios — trend estrutural de 20 anos, não troca anual.
+- [x] `--todas` no orquestrador roda as três culturas de ponta a ponta
+      (`executar_pipeline.py --todas --a-partir-de 3` → 15 etapas OK).
+- [ ] **Modelo de alocação de área verão** (soja vs. milho): logit/Dirichlet do
+      *share* da área de grãos em função de preços relativos e tendência.
+      Pesquisa nova — fica em aberto (há sinal municipal para explorar).
 
 ---
 
