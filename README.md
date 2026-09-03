@@ -4,8 +4,8 @@ Pipeline de coleta, tratamento e modelagem de dados públicos para investigar
 como fatores climáticos (precipitação, temperatura, geadas) se relacionam
 com a produtividade das lavouras nos municípios do RS.
 
-Cobre **soja** hoje; a estrutura é parametrizada por cultura (`culturas.py`,
-flag `--cultura`) para receber **milho** e **trigo** — ver
+Cobre **soja** e **milho** ([`RELATORIO.md`](RELATORIO.md) · [`RELATORIO_milho.md`](RELATORIO_milho.md)); a estrutura é parametrizada por
+cultura (`culturas.py`, flag `--cultura`). **Trigo** é a próxima — ver
 [`PLANO_EXPANSAO_CULTURAS.md`](PLANO_EXPANSAO_CULTURAS.md). O clima (etapa 2)
 é coletado uma vez e compartilhado entre as culturas.
 
@@ -55,7 +55,7 @@ opcional (fora do orquestrador):
 
 Cada etapa lê o arquivo de saída da etapa anterior — por isso a ordem
 importa e todos os scripts devem estar na **mesma pasta**. Todo script que
-depende da cultura aceita `--cultura {soja}` (padrão `soja`).
+depende da cultura aceita `--cultura {soja,milho}` (padrão `soja`).
 
 ### Etapa 1 — Coleta SIDRA (`coleta_sidra_pam.py`)
 
@@ -330,7 +330,7 @@ pip install requests pandas matplotlib statsmodels linearmodels numpy --break-sy
 
 ```bash
 python executar_pipeline.py                 # soja (padrão)
-python executar_pipeline.py --cultura milho # outra cultura (quando configurada)
+python executar_pipeline.py --cultura milho # milho
 python executar_pipeline.py --todas         # todas as culturas de culturas.py
 ```
 

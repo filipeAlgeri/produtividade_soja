@@ -1,0 +1,33 @@
+                          PanelOLS Estimation Summary                           
+================================================================================
+Dep. Variable:       rendimento_kg_ha   R-squared:                        0.0368
+Estimator:                   PanelOLS   R-squared (Between):              0.3160
+No. Observations:                7775   R-squared (Within):               0.0368
+Date:                Thu, Sep 03 2026   R-squared (Overall):              0.2840
+Time:                        07:49:31   Log-likelihood                -6.936e+04
+Cov. Estimator:             Clustered                                           
+                                        F-statistic:                      92.622
+Entities:                         497   P-value                           0.0000
+Avg Obs:                       15.644   Distribution:                  F(3,7275)
+Min Obs:                       2.0000                                           
+Max Obs:                       24.000   F-statistic (robust):             137.86
+                                        P-value                           0.0000
+Time periods:                      24   Distribution:                  F(3,7275)
+Avg Obs:                       323.96                                           
+Min Obs:                       12.000                                           
+Max Obs:                       487.00                                           
+                                                                                
+                                Parameter Estimates                                
+===================================================================================
+                 Parameter  Std. Err.     T-stat    P-value    Lower CI    Upper CI
+-----------------------------------------------------------------------------------
+precip_total_mm     0.6879     0.0401     17.166     0.0000      0.6094      0.7665
+temp_media_c       -1.9018     20.831    -0.0913     0.9273     -42.737      38.933
+meses_com_geada    -126.68     25.659    -4.9372     0.0000     -176.98     -76.384
+===================================================================================
+
+F-test for Poolability: 10.855
+P-value: 0.0000
+Distribution: F(496,7275)
+
+Included effects: Entity

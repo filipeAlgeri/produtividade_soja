@@ -228,23 +228,38 @@ Pendências pequenas para revisitar nas fases seguintes:
 - `ano_inicio_modelo` é global por cultura; se o trigo tiver painel raso só em
   parte do estado, pode precisar de corte por mesorregião.
 
-### Fase 1 — Milho (a cultura mais próxima da soja)
+### Fase 1 — Milho (a cultura mais próxima da soja) — **CONCLUÍDA**
 
-- [ ] Preencher `CULTURAS["milho"]` (categoria SIDRA, janelas da § 4.1, limiar
-      de calor 32 °C, janela crítica dez–jan).
-- [ ] `python coleta_sidra_pam.py --cultura milho` — validar cobertura de
-      municípios e série histórica; sanity-check do rendimento médio estadual
-      contra CONAB/Emater.
-- [ ] `executar_pipeline.py --cultura milho --a-partir-de 3` (reusa INMET).
-- [ ] EDA: a matriz de correlação e os scatter devem mostrar a janela crítica
-      deslocada; conferir que a chuva de dez–jan domina (não jan–fev).
-- [ ] Projeção + backtest walk-forward. **Critério de aceite:** o modelo com
-      clima bate persistência e só-tendência em RMSE municipal, como na soja.
-- [ ] Revisar `projetar_area` para regime de área em **declínio**: conferir
-      sinal da tendência, razão área colhida/plantada, e se o abandono em anos
-      de seca precisa de um termo próprio.
-- [ ] `RELATORIO_milho.md` (ou seção no relatório consolidado): projeção,
-      o que o backtest validou, o que não funcionou.
+Resultado: [`RELATORIO_milho.md`](RELATORIO_milho.md). O modelo com clima passa
+no critério de aceite (RMSE municipal 2.034 < persistência 2.116 < só-tendência
+2.426), com margem menor que a da soja (R² *within* 0,31 vs 0,59).
+
+- [x] `CULTURAS["milho"]` em `culturas.py`: categoria C81 **2711** (confirmada
+      nos metadados da tabela 1612), janela crítica **dez–jan**, limiar de calor
+      **32 °C**, `regime_area="declinio"`. Conjuntos de features via o helper
+      `_conjuntos_features_verao()` (compartilhado com a soja — mesmos drivers).
+- [x] `coleta_sidra_pam.py --cultura milho` → `milho_rs_limpo.csv` (11.715
+      linhas, 497 municípios, 2000–2023). Rendimento estadual: ~3.800 kg/ha
+      (2008) → ~7.500 (2019), com quedas fortes nas secas (2012, 2020–22).
+      **Pendente:** conferir níveis contra a CONAB (a tendência saiu íngreme).
+- [x] `executar_pipeline.py --cultura milho --a-partir-de 3` — roda ponta a
+      ponta, INMET reaproveitado.
+- [x] Correlações confirmam a janela dez–jan: `precip_critico_mm` +0,29,
+      `dias_secos_decfev_d` −0,32, `dias_calor_decfev_d` −0,22 (os sinais mais
+      fortes do painel).
+- [x] Projeção + backtest walk-forward. Secas de La Niña (2020, 2021)
+      super-previstas em ~+38 % — **o mesmo resíduo estrutural da soja**.
+- [x] Área: a tendência log-linear amortecida vence a média-3-anos mesmo em
+      regime de declínio (MAPE 26 % vs 38 %, viés −1,5 % vs +5 %). Razão área
+      colhida/plantada ~0,97–1,00 (mín. 0,90 em 2012) → **não se modela
+      abandono**, igual à soja. Nenhuma mudança em `projetar_area`.
+- [x] [`RELATORIO_milho.md`](RELATORIO_milho.md).
+
+Achados para revisitar (não bloqueiam a fase):
+- No milho o alvo **aditivo (`--nivel`)** tem RMSE um pouco menor que o log
+  (1.926 vs 2.034), mas mais viés. Mantido o log como padrão.
+- Coeficiente de `deficit_x_calor` saiu **positivo** (colinearidade seca×calor);
+  candidato a poda num conjunto de features específico do milho.
 
 ### Fase 2 — Trigo (o caso estruturalmente diferente)
 

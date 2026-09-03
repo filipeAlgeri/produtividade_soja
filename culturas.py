@@ -22,6 +22,49 @@ Ex. soja (safra de verão): a safra Y vai de out/Y-1 a abr/Y.
 from dataclasses import dataclass, field
 from pathlib import Path
 
+
+def _conjuntos_features_verao(janela_critica: str, janela_ampla: str) -> list:
+    """
+    Conjuntos de preditores de clima para culturas de verão (soja, milho), em
+    ordem de preferência -- a resposta ao rendimento é dominada por seca e calor
+    na janela crítica e pelo déficit hídrico do ciclo. As colunas do painel têm
+    nomes fixos (dias_calor_decfev_d etc.); `janela_critica` / `janela_ampla` são
+    só rótulos legíveis nas mensagens da projeção.
+
+    Todos foram comparados por backtesting walk-forward para a soja (menor RMSE
+    fora da amostra). Para o milho a validação é refeita na Fase 1 do plano.
+    """
+    return [
+        # Melhor conjunto (soja). deficit_hidrico_ciclo_mm e deficit_x_calor são
+        # derivados em projecao_clima.derivar_features().
+        {
+            "rotulo": f"intra-safra diário + déficit hídrico não-linear (ciclo + {janela_ampla})",
+            "requer": ["precip_ciclo_anom_mm", "dias_calor_decfev_d",
+                       "dias_secos_decfev_d"],
+            "features": ["deficit_hidrico_ciclo_mm", "deficit_x_calor",
+                         "dias_secos_decfev_d", "dias_calor_decfev_d"],
+        },
+        {
+            "rotulo": f"intra-safra diário (contagem de dias na janela crítica {janela_critica})",
+            "requer": ["dias_secos_critico_d", "dias_calor_critico_d",
+                       "precip_critico_mm", "precip_colheita_mm"],
+            "features": ["dias_secos_critico_d", "dias_calor_critico_d",
+                         "precip_critico_mm", "precip_colheita_mm"],
+        },
+        {
+            "rotulo": "intra-safra mensal (janelas fenológicas)",
+            "requer": ["precip_critico_mm", "precip_colheita_mm",
+                       "temp_max_critico_c", "meses_secos_ciclo"],
+            "features": ["precip_critico_mm", "precip_colheita_mm",
+                         "temp_max_critico_c", "meses_secos_ciclo"],
+        },
+        {
+            "rotulo": "anual agregado (MVP)",
+            "requer": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
+            "features": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
+        },
+    ]
+
 # Códigos de variável da tabela 1612 do SIDRA (Produção Agrícola Municipal).
 # Iguais para qualquer lavoura temporária; só a categoria C81 (o produto) muda.
 RENOMEAR_SIDRA = {
@@ -122,42 +165,49 @@ SOJA = Cultura(
     limiar_mes_seco_mm=60,
     ano_inicio_modelo=2008,
     regime_area="expansao",
-    conjuntos_features=[
-        # Melhor conjunto (backtest). deficit_hidrico_ciclo_mm e deficit_x_calor
-        # são derivados em projecao_clima.derivar_features().
-        {
-            "rotulo": "intra-safra diário + déficit hídrico não-linear",
-            "requer": ["precip_ciclo_anom_mm", "dias_calor_decfev_d",
-                       "dias_secos_decfev_d"],
-            "features": ["deficit_hidrico_ciclo_mm", "deficit_x_calor",
-                         "dias_secos_decfev_d", "dias_calor_decfev_d"],
-        },
-        {
-            "rotulo": "intra-safra diário (contagem de dias jan-fev)",
-            "requer": ["dias_secos_critico_d", "dias_calor_critico_d",
-                       "precip_critico_mm", "precip_colheita_mm"],
-            "features": ["dias_secos_critico_d", "dias_calor_critico_d",
-                         "precip_critico_mm", "precip_colheita_mm"],
-        },
-        {
-            "rotulo": "intra-safra mensal (janelas fenológicas)",
-            "requer": ["precip_critico_mm", "precip_colheita_mm",
-                       "temp_max_critico_c", "meses_secos_ciclo"],
-            "features": ["precip_critico_mm", "precip_colheita_mm",
-                         "temp_max_critico_c", "meses_secos_ciclo"],
-        },
-        {
-            "rotulo": "anual agregado (MVP)",
-            "requer": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
-            "features": ["precip_total_mm", "temp_media_c", "meses_com_geada"],
-        },
-    ],
+    conjuntos_features=_conjuntos_features_verao(janela_critica="jan-fev", janela_ampla="dez-fev"),
+)
+
+
+# ---------------------------------------------------------------------------
+# MILHO (em grão) -- safra de verão, ~1 mês mais cedo que a soja no RS.
+# Janela crítica = pendoamento/polinização (dez-jan), muito sensível a déficit
+# hídrico; limiar de estresse térmico mais baixo (~32 °C). Área em declínio
+# secular no estado (perde espaço para soja e milho silagem).
+# Categoria C81 = 2711 (confirmada nos metadados da tabela 1612).
+# Janelas e limiares são a hipótese da Fase 1 do plano -- a validação por
+# backtest walk-forward é o que decide se ficam.
+# ---------------------------------------------------------------------------
+MILHO = Cultura(
+    slug="milho",
+    nome="Milho (em grão)",
+    sidra_categoria=2711,
+    janelas={
+        "semeadura": [(8, -1), (9, -1), (10, -1)],
+        "vegetativo": [(11, -1)],
+        "critico": [(12, -1), (1, 0)],        # pendoamento + polinização
+        "colheita": [(2, 0), (3, 0), (4, 0)],
+    },
+    meses_ciclo=[(8, -1), (9, -1), (10, -1), (11, -1), (12, -1),
+                 (1, 0), (2, 0), (3, 0), (4, 0)],
+    meses_criticos_obrigatorios={(12, -1), (1, 0)},
+    janelas_diarias={
+        "critico": [(12, -1), (1, 0)],
+        "decfev": [(11, -1), (12, -1), (1, 0)],           # veg tardio + polinização
+        "ciclo": [(10, -1), (11, -1), (12, -1), (1, 0), (2, 0)],
+        "colheita": [(2, 0), (3, 0), (4, 0)],
+    },
+    limiar_dia_calor_c=32.0,
+    limiar_mes_seco_mm=60,
+    ano_inicio_modelo=2008,
+    regime_area="declinio",
+    conjuntos_features=_conjuntos_features_verao(janela_critica="dez-jan", janela_ampla="nov-jan"),
 )
 
 
 CULTURAS = {
     "soja": SOJA,
-    # "milho": MILHO,   # Fase 1
+    "milho": MILHO,
     # "trigo": TRIGO,   # Fase 2
 }
 
