@@ -1,0 +1,139 @@
+# Contrato de dados do site
+
+Gerado por [`build_dados.py`](build_dados.py) em `public/data/`. O frontend só
+conhece este schema — nunca lê CSV do pipeline diretamente. Regras gerais:
+
+- Números vêm **já calculados e arredondados**; nada de regressão/ponderação
+  no frontend.
+- Ausência de dado = `null` (nunca `0` nem `""`).
+- Campos só são **adicionados**, nunca renomeados/removidos, sem subir
+  `versao_contrato` em `meta.json`.
+- Todo arquivo é buscado por `fetch` em runtime — atualizar dado não exige
+  rebuildar o frontend.
+
+Esta versão (`1.0.0`) é **MVP**: estadual completo + série municipal por
+gráfico/tabela; mapa coroplético fica para a v2 (por isso `municipios.json`
+ainda não carrega lat/lon).
+
+## `meta.json`
+
+```json
+{
+  "versao_contrato": "1.0.0",
+  "gerado_em": "2026-09-11T17:36:58+00:00",
+  "culturas": ["soja", "milho", "trigo"],
+  "anos_historico": {"min": 2000, "max": 2023},
+  "fontes": ["IBGE/SIDRA, tabela 1612 ...", "..."]
+}
+```
+
+## `municipios.json`
+
+`[{"codigo": 4300034, "nome": "Aceguá"}, ...]` — 497 municípios do RS, de
+`dados/clima/pareamento_municipio_estacao.csv`. `codigo` (código IBGE) é a
+chave usada para juntar com `serie/*.json` e `previsoes/*.json`.
+
+## `estadual/{cultura}.json`
+
+Um registro por ano (2000–2023), agregando `dados/sidra/{cultura}_rs_limpo.csv`
+por soma estadual (não é uma média de municípios — rendimento e preço são
+ponderados pela área/produção agregada, não pela média simples entre
+municípios):
+
+| Campo | Descrição |
+|---|---|
+| `ano` | — |
+| `area_plantada_ha`, `area_colhida_ha` | soma estadual |
+| `producao_t` | soma estadual |
+| `rendimento_kg_ha` | `producao_t * 1000 / area_colhida_ha` (ponderado, não média de municípios) |
+| `valor_producao_nominal_mil_rs` | soma estadual, R$ nominal do ano |
+| `valor_producao_real_mil_rs` | idem, deflacionado pelo IPCA |
+| `preco_implicito_nominal_rs_t` | `valor_nominal * 1000 / producao_t` |
+| `preco_implicito_real_rs_t` | idem, deflacionado |
+
+**Deflator:** ver `deflacionar()` em `build_dados.py` — mesma regra do
+pipeline (`features_intrasafra.preco_real`): deflaciona para R$ do **último
+ano da própria série**, não um ano-base fixo nem o ano corrente. Hoje isso é
+2023 (último ano fechado pelo SIDRA), então `valor_real == valor_nominal` em
+2023 e os anos anteriores ficam em reais de 2023.
+
+Preço (implícito) só existe **a nível estadual** por decisão de produto — é
+ruidoso em municípios pequenos (poucas toneladas dividindo poucos mil reais).
+
+## `serie/{cultura}.json`
+
+Um registro por (município, ano) — ~9.700 linhas para soja, ~11.700 para
+milho, ~8.100 para trigo. Fonte: `dados/sidra/{cultura}_rs_limpo.csv` +
+`dados/painel/painel_{cultura}_clima_features.csv` (clima).
+
+| Campo | Descrição |
+|---|---|
+| `codigo`, `ano` | chave — `codigo` junta com `municipios.json` |
+| `area_plantada_ha`, `area_colhida_ha`, `producao_t` | SIDRA, por município |
+| `rendimento_kg_ha` | rendimento médio reportado pelo SIDRA (não recalculado) |
+| `valor_producao_nominal_mil_rs`, `valor_producao_real_mil_rs` | valor da produção, nominal e deflacionado (mesmo deflator estadual, aplicado por ano) |
+| campos de clima intra-safra (ver abaixo) | `null` fora da cobertura das estações do INMET pareadas (INMET com séries diárias começa a ficar denso a partir de ~2008) |
+
+Campos de clima **dependem do perfil da cultura** (`pipeline/culturas.py`,
+`Cultura.perfil`):
+
+- **Verão** (soja, milho): `precip_critico_mm`, `temp_max_critico_c`,
+  `dias_secos_critico_d`, `dias_calor_critico_d`, `precip_ciclo_anom_mm`.
+- **Inverno** (trigo): `precip_critico_mm`, `temp_max_critico_c`,
+  `dias_geada_critico_d`, `precip_ciclo_anom_mm`.
+
+`precip_critico_mm`/`temp_max_critico_c` existem nas duas listas mas cobrem
+**janelas fenológicas diferentes por cultura** (ver `Cultura.janelas` — jan-fev
+para soja, dez-jan para milho, set-out para trigo): não são comparáveis
+diretamente entre culturas sem saber a janela.
+
+> Sem preço nem mapa aqui de propósito (decisões de produto do MVP) — preço é
+> só estadual (`estadual/*.json`); mapa coroplético é v2.
+
+## `clima/estadual.json`
+
+Único arquivo de clima crop-independente:
+
+```json
+{
+  "serie_anual": [{"ano": 2000, "precip_total_mm": ..., "temp_media_c": ...}, ...],
+  "climatologia_mensal": [{"mes": 1, "precip_mm_p10": ..., "precip_mm_mediana": ..., "precip_mm_p90": ..., "temp_media_c": ...}, ...],
+  "ano_inicio_climatologia": 2012
+}
+```
+
+`climatologia_mensal` usa só anos ≥ `ano_inicio_climatologia` (painel de
+estações do INMET mais estável) e promedia primeiro por estação-mês, depois
+entre estações — mesma lógica de `pipeline/eda_clima.py`.
+
+## `previsoes/{cultura}.json`
+
+```json
+{
+  "estadual": [{"ano": 2024, "area_colhida_ha_p50": ..., "rend_ponderado_p10/p50/p90": ..., "prod_t_p10/p50/p90": ...}, ...],
+  "municipal": [{"codigo": ..., "ano": 2024, "area_colhida_ha_p50": ..., "rend_p10/p50/p90": ..., "prod_t_p10/p50/p90": ...}, ...],
+  "backtest": {
+    "rendimento_por_metodo": [{"metodo": "modelo|so_tend|persist", "rmse": ..., "mae": ..., "vies": ...}, ...],
+    "producao_estadual_por_ano": [{"ano": 2016, "metodo": "...", "erro_pct": ...}, ...],
+    "area_por_metodo": [{"metodo": "tendencia|media_3anos", "mape_pct": ..., "erro_estadual_pct": ...}]
+  }
+}
+```
+
+Direto de `resultados/projecao/{cultura}/*.csv` (projeção + backtest walk-
+forward já rodados pelo pipeline — `build_dados.py` não recalcula nada).
+`rendimento_por_metodo` é a média do backtest por método em todos os anos de
+teste; ver `relatorios/RELATORIO*.md` para a leitura completa por safra.
+
+## `sintese.json`
+
+Passagem quase direta dos 4 CSVs de `resultados/sintese/` (comparação entre
+as três culturas — coeficientes de clima, projeção lado a lado, competição
+por área). Ver `pipeline/sintese_multicultura.py` para como cada um é
+calculado.
+
+## O que falta para v2 (não é dívida do MVP, é escopo adiado)
+
+- Lat/lon por município em `municipios.json` (para o mapa coroplético).
+- `clima/municipal.json` unificado entre culturas (hoje o clima municipal só
+  existe embutido em `serie/{cultura}.json`, por cultura).

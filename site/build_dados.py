@@ -1,0 +1,305 @@
+"""
+Contrato de dados do site: CSV do pipeline -> JSON estático (Fase 1)
+=====================================================================
+
+Lê os CSVs já versionados em `dados/` e `resultados/` (não roda nenhuma etapa
+pesada do pipeline) e escreve em `site/public/data/` um JSON por peça de
+informação, num formato estável que o frontend consome por `fetch` em
+runtime. O schema de cada arquivo está documentado em `CONTRATO.md`, ao lado
+deste script.
+
+Reaproveita `pipeline/culturas.py` e `pipeline/caminhos.py` como fonte única
+de verdade para a lista de culturas, a convenção de nomes de coluna do SIDRA
+e os caminhos de `dados/`/`resultados/` -- evita duplicar essas convenções
+aqui e as duas partes não podem divergir silenciosamente.
+
+Uso:
+    python build_dados.py
+
+Depende de: pandas (nenhuma outra dependência do pipeline).
+"""
+
+import gzip
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ / "pipeline"))
+
+from culturas import CULTURAS, RENOMEAR_SIDRA               # noqa: E402
+from caminhos import DIR_AUX, DIR_CLIMA, DIR_SINTESE         # noqa: E402
+
+DIR_SAIDA = Path(__file__).resolve().parent / "public" / "data"
+VERSAO_CONTRATO = "1.0.0"
+
+CULTURAS_ORDEM = ["soja", "milho", "trigo"]
+
+# Campos climáticos intra-safra incluídos na série municipal de cada cultura
+# (dependem do perfil -- verão tem déficit hídrico/dias de calor, inverno tem
+# geada). Vêm de dados/painel/painel_<cultura>_clima_features.csv; os nomes já
+# são os do painel, sem necessidade de renomear.
+CAMPOS_CLIMA_VERAO = [
+    "precip_critico_mm", "temp_max_critico_c",
+    "dias_secos_critico_d", "dias_calor_critico_d", "precip_ciclo_anom_mm",
+]
+CAMPOS_CLIMA_INVERNO = [
+    "precip_critico_mm", "temp_max_critico_c",
+    "dias_geada_critico_d", "precip_ciclo_anom_mm",
+]
+
+
+# ----------------------------------------------------------------------------
+# Utilidades: tipos nativos p/ JSON, deflator, escrita com relatório de tamanho
+# ----------------------------------------------------------------------------
+
+def _nativo(valor):
+    """numpy.int64/float64 -> int/float nativos; NaN -> None (JSON não tem NaN)."""
+    if isinstance(valor, np.integer):
+        return int(valor)
+    if isinstance(valor, (np.floating, float)):
+        v = float(valor)
+        return None if np.isnan(v) else v
+    return valor
+
+
+def registros(df: pd.DataFrame) -> list:
+    """DataFrame -> list[dict] pronta para JSON (sem numpy/NaN)."""
+    return [{k: _nativo(v) for k, v in linha.items()} for linha in df.to_dict("records")]
+
+
+def carregar_ipca() -> pd.Series:
+    ipca = pd.read_csv(DIR_AUX / "ipca_anual.csv")
+    return ipca.set_index("ano")["ipca_idx"]
+
+
+def deflacionar(nominal: pd.Series, ipca: pd.Series) -> pd.Series:
+    """
+    Mesma regra de pipeline/features_intrasafra.py:preco_real -- deflaciona
+    para R$ do ÚLTIMO ANO DA PRÓPRIA SÉRIE `nominal` (não um ano-base fixo
+    nem o ano corrente): para a série estadual, hoje isso é 2023 (o último
+    ano com produção fechada pelo SIDRA), então valor_real == valor_nominal
+    em 2023. Mantém a mesma convenção usada no restante do pipeline.
+    """
+    idx = ipca.reindex(nominal.index).dropna()
+    base = idx.iloc[-1]
+    return (nominal.reindex(idx.index) * (base / idx)).reindex(nominal.index)
+
+
+def escrever(caminho: Path, dado) -> None:
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    bruto = json.dumps(dado, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    caminho.write_bytes(bruto)
+    kb = len(bruto) / 1024
+    kb_gzip = len(gzip.compress(bruto)) / 1024
+    print(f"  {caminho.relative_to(DIR_SAIDA.parent.parent)}: {kb:,.0f} KB ({kb_gzip:,.0f} KB gzip)")
+
+
+# ----------------------------------------------------------------------------
+# Peças do contrato
+# ----------------------------------------------------------------------------
+
+def montar_meta(anos_por_cultura: dict) -> dict:
+    todos_anos = [a for anos in anos_por_cultura.values() for a in anos]
+    return {
+        "versao_contrato": VERSAO_CONTRATO,
+        "gerado_em": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "culturas": CULTURAS_ORDEM,
+        "anos_historico": {"min": int(min(todos_anos)), "max": int(max(todos_anos))},
+        "fontes": [
+            "IBGE/SIDRA, tabela 1612 (Produção Agrícola Municipal)",
+            "INMET, dados históricos por estação",
+            "NOAA/CPC (índice ONI)",
+            "IBGE/SIDRA, tabela 1737 (IPCA, deflator)",
+        ],
+    }
+
+
+def montar_municipios() -> pd.DataFrame:
+    pareamento = pd.read_csv(DIR_CLIMA / "pareamento_municipio_estacao.csv")
+    municipios = (
+        pareamento[["codigo_ibge", "municipio"]]
+        .drop_duplicates()
+        .rename(columns={"codigo_ibge": "codigo", "municipio": "nome"})
+        .sort_values("nome")
+    )
+    return municipios
+
+
+def montar_estadual(cultura, ipca: pd.Series) -> pd.DataFrame:
+    df = pd.read_csv(cultura.path_sidra_limpo).rename(columns=RENOMEAR_SIDRA)
+    df = df[pd.to_numeric(df["ano"], errors="coerce").notna()].copy()
+    df["ano"] = df["ano"].astype(int)
+
+    g = df.groupby("ano").agg(
+        area_plantada_ha=("area_plantada_ha", "sum"),
+        area_colhida_ha=("area_colhida_ha", "sum"),
+        producao_t=("quantidade_produzida_t", "sum"),
+        valor_producao_nominal_mil_rs=("valor_producao_mil_r", "sum"),
+    )
+    g["rendimento_kg_ha"] = np.where(
+        g["area_colhida_ha"] > 0, g["producao_t"] * 1000 / g["area_colhida_ha"], np.nan
+    )
+    g["preco_implicito_nominal_rs_t"] = np.where(
+        g["producao_t"] > 0, g["valor_producao_nominal_mil_rs"] * 1000 / g["producao_t"], np.nan
+    )
+    g["valor_producao_real_mil_rs"] = deflacionar(g["valor_producao_nominal_mil_rs"], ipca)
+    g["preco_implicito_real_rs_t"] = deflacionar(g["preco_implicito_nominal_rs_t"], ipca)
+
+    g = g.round({
+        "area_plantada_ha": 0, "area_colhida_ha": 0, "producao_t": 0,
+        "rendimento_kg_ha": 1,
+        "valor_producao_nominal_mil_rs": 1, "valor_producao_real_mil_rs": 1,
+        "preco_implicito_nominal_rs_t": 2, "preco_implicito_real_rs_t": 2,
+    })
+    return g.reset_index()
+
+
+def montar_serie_municipal(cultura, ipca: pd.Series) -> pd.DataFrame:
+    """Série anual por município: produção (SIDRA) + clima intra-safra da cultura."""
+    df = pd.read_csv(cultura.path_sidra_limpo).rename(columns=RENOMEAR_SIDRA)
+    df = df[pd.to_numeric(df["ano"], errors="coerce").notna()].copy()
+    df["ano"] = df["ano"].astype(int)
+    df = df.rename(columns={"codigo_municipio": "codigo",
+                             "quantidade_produzida_t": "producao_t",
+                             "valor_producao_mil_r": "valor_producao_nominal_mil_rs"})[[
+        "codigo", "ano", "area_plantada_ha", "area_colhida_ha",
+        "producao_t", "rendimento_kg_ha", "valor_producao_nominal_mil_rs",
+    ]]
+
+    fator_deflator = (deflacionar(pd.Series(1.0, index=ipca.index), ipca)).rename("fator")
+    df = df.merge(fator_deflator, left_on="ano", right_index=True, how="left")
+    df["valor_producao_real_mil_rs"] = (df["valor_producao_nominal_mil_rs"] * df["fator"]).round(1)
+    df = df.drop(columns="fator")
+
+    # Clima intra-safra específico da cultura (perfil verão x inverno).
+    campos_clima = CAMPOS_CLIMA_INVERNO if cultura.perfil == "inverno" else CAMPOS_CLIMA_VERAO
+    try:
+        clima = pd.read_csv(cultura.path_painel_features)[
+            ["codigo_municipio", "ano"] + campos_clima
+        ].rename(columns={"codigo_municipio": "codigo"})
+        df = df.merge(clima, on=["codigo", "ano"], how="left")
+    except FileNotFoundError:
+        pass  # painel de features ainda não gerado para esta cultura
+
+    return df.round(1)
+
+
+def montar_clima_estadual() -> dict:
+    ANO_INICIO_CLIMATOLOGIA = 2012
+
+    anual = pd.read_csv(DIR_CLIMA / "inmet_rs_anual_estadual.csv")
+    col_precip = next(c for c in anual.columns if "PRECIPITA" in c.upper())
+    col_temp = next(c for c in anual.columns if "mean" in c.lower())
+    anual = anual.rename(columns={col_precip: "precip_total_mm", col_temp: "temp_media_c"}).round(1)
+
+    mensal = pd.read_csv(DIR_CLIMA / "inmet_rs_mensal.csv")
+    col_precip_m = next(c for c in mensal.columns if "PRECIPITA" in c.upper())
+    col_temp_m = next(c for c in mensal.columns if "mean" in c.lower())
+    mensal = mensal.rename(columns={col_precip_m: "precip_mm", col_temp_m: "temp_media_c"})
+    mensal["ano"] = mensal["ano_mes"].str[:4].astype(int)
+    mensal["mes"] = mensal["ano_mes"].str[5:7].astype(int)
+    mensal = mensal[mensal["ano"] >= ANO_INICIO_CLIMATOLOGIA]
+
+    # Promedia primeiro por estação-mês, depois entre estações (nenhuma
+    # estação com série mais longa pesa mais que outra).
+    por_estacao_mes = mensal.groupby(["codigo_estacao", "mes"])[["precip_mm", "temp_media_c"]].mean()
+    climatologia = por_estacao_mes.groupby("mes").agg(
+        precip_mm_p10=("precip_mm", lambda s: s.quantile(0.10)),
+        precip_mm_mediana=("precip_mm", "median"),
+        precip_mm_p90=("precip_mm", lambda s: s.quantile(0.90)),
+        temp_media_c=("temp_media_c", "mean"),
+    ).round(1).reset_index()
+
+    return {
+        "serie_anual": registros(anual),
+        "climatologia_mensal": registros(climatologia),
+        "ano_inicio_climatologia": ANO_INICIO_CLIMATOLOGIA,
+    }
+
+
+def montar_previsoes(cultura) -> dict:
+    dir_proj = cultura.dir_projecao
+
+    estadual = pd.read_csv(dir_proj / "projecao_estadual.csv").round(1)
+    municipal = (
+        pd.read_csv(dir_proj / "projecao_municipio.csv")
+        .rename(columns={"codigo_municipio": "codigo"})
+        .round(1)
+    )
+
+    bt_muni = pd.read_csv(dir_proj / "backtest_municipal.csv")
+    rendimento_por_metodo = (
+        bt_muni.groupby("metodo")[["rmse", "mae", "vies"]].mean().round(1).reset_index()
+    )
+
+    bt_estadual = pd.read_csv(dir_proj / "backtest_estadual.csv")
+    producao_estadual_por_ano = bt_estadual[["ano_teste", "metodo", "erro_pct"]].round(2).rename(
+        columns={"ano_teste": "ano"}
+    )
+
+    bt_area = pd.read_csv(dir_proj / "backtest_area.csv")
+    area_por_metodo = (
+        bt_area.groupby("metodo")[["mape_%", "erro_estadual_%"]].mean().round(2)
+        .rename(columns={"mape_%": "mape_pct", "erro_estadual_%": "erro_estadual_pct"})
+        .reset_index()
+    )
+
+    return {
+        "estadual": registros(estadual),
+        "municipal": registros(municipal),
+        "backtest": {
+            "rendimento_por_metodo": registros(rendimento_por_metodo),
+            "producao_estadual_por_ano": registros(producao_estadual_por_ano),
+            "area_por_metodo": registros(area_por_metodo),
+        },
+    }
+
+
+def montar_sintese(dir_sintese: Path) -> dict:
+    return {
+        "area_estadual": registros(pd.read_csv(dir_sintese / "area_estadual.csv").round(3)),
+        "comparativo_culturas": registros(pd.read_csv(dir_sintese / "comparativo_culturas.csv")),
+        "competicao_verao": registros(pd.read_csv(dir_sintese / "competicao_verao.csv").round(2)),
+        "drivers_clima": registros(pd.read_csv(dir_sintese / "drivers_clima.csv")),
+    }
+
+
+# ----------------------------------------------------------------------------
+# Orquestração
+# ----------------------------------------------------------------------------
+
+def main() -> None:
+    print(f"Gerando dados do site em {DIR_SAIDA}/ ...\n")
+    ipca = carregar_ipca()
+
+    anos_por_cultura = {}
+    for slug in CULTURAS_ORDEM:
+        cultura = CULTURAS[slug]
+
+        estadual = montar_estadual(cultura, ipca)
+        anos_por_cultura[slug] = estadual["ano"].tolist()
+        escrever(DIR_SAIDA / "estadual" / f"{slug}.json", registros(estadual))
+
+        serie = montar_serie_municipal(cultura, ipca)
+        escrever(DIR_SAIDA / "serie" / f"{slug}.json", registros(serie))
+
+        previsoes = montar_previsoes(cultura)
+        escrever(DIR_SAIDA / "previsoes" / f"{slug}.json", previsoes)
+
+    escrever(DIR_SAIDA / "meta.json", montar_meta(anos_por_cultura))
+    escrever(DIR_SAIDA / "municipios.json", registros(montar_municipios()))
+    escrever(DIR_SAIDA / "clima" / "estadual.json", montar_clima_estadual())
+
+    if DIR_SINTESE.exists() and any(DIR_SINTESE.glob("*.csv")):
+        escrever(DIR_SAIDA / "sintese.json", montar_sintese(DIR_SINTESE))
+
+    print("\nOK.")
+
+
+if __name__ == "__main__":
+    main()

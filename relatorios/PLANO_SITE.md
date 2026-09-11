@@ -73,29 +73,38 @@ resposta à sua pergunta sobre o futuro (§ 7).
 
 ---
 
-## 2. O contrato de dados (`site/build_dados.py`)
+## 2. O contrato de dados (`site/build_dados.py`) — ✅ implementado (Fase 1)
 
-Um script Python novo, curto, sem dependência do resto do pipeline além de
-`pandas`. Lê os CSVs de `dados/` e escreve JSON em `site/public/data/`.
-O schema fica documentado em `site/CONTRATO.md`.
+Schema completo e atualizado em [`site/CONTRATO.md`](../site/CONTRATO.md); a
+tabela abaixo é só um resumo (2 desvios do esboço original, ambos por
+simplicidade e documentados no CONTRATO: clima municipal ficou embutido em
+`serie/{cultura}.json` em vez de um `clima/municipal.json` à parte — os campos
+de clima intra-safra dependem da janela fenológica de cada cultura, então não
+dá para compartilhar um arquivo entre as três; e `municipios.json` ainda não
+tem lat/lon, porque o mapa é v2).
 
-| Arquivo JSON | Conteúdo | Fonte (CSV) | Tamanho aprox. (gzip) |
-|---|---|---|---|
-| `data/meta.json` | culturas, anos cobertos, data da última atualização, versão do modelo, hash do pipeline | — | < 1 KB |
-| `data/municipios.json` | `[{codigo, nome, lat, lon}]` (497 municípios) | `pareamento_municipio_estacao.csv` | ~15 KB |
-| `data/estadual/{cultura}.json` | série anual **estadual** agregada: área plantada/colhida, produção, rendimento ponderado, valor da produção (nominal **e** deflacionado pelo IPCA), preço implícito, preço real (soja) | `dados/painel/painel_{c}_clima_rs.csv` + `ipca_anual.csv` | ~3 KB cada |
-| `data/serie/{cultura}.json` | série anual **por município** (todos os campos SIDRA + clima resumido), carregada sob demanda ao abrir a página da cultura | `dados/painel/painel_{c}_clima_features.csv` | ~150–250 KB cada |
-| `data/clima/estadual.json` | climatologia mensal (precip/temp, faixa P10–P90) + série anual estadual | `dados/clima/inmet_rs_mensal.csv` | ~10 KB |
-| `data/clima/municipal.json` | clima anual + índices intra-safra por município/ano | `dados/painel/painel_{c}_clima_features.csv` | ~200 KB |
-| `data/previsoes/{cultura}.json` | projeção estadual (2024–2026) + projeção municipal + resumo do backtest (RMSE, MAE, viés, baselines) | `resultados/projecao/{c}/*.csv` | ~50 KB cada |
-| `data/sintese.json` | competição de área no verão, comparativo entre culturas, substituição municipal | `resultados/sintese/*.csv` | ~20 KB |
+| Arquivo JSON | Conteúdo | Tamanho gzip (real) |
+|---|---|---|
+| `data/meta.json` | culturas, anos cobertos, data de geração, fontes | < 1 KB |
+| `data/municipios.json` | `[{codigo, nome}]`, 497 municípios | 5 KB |
+| `data/estadual/{cultura}.json` | série anual estadual: área, produção, rendimento ponderado, valor da produção (nominal + real), preço implícito (nominal + real) | 1 KB cada |
+| `data/serie/{cultura}.json` | série anual por município: SIDRA + clima intra-safra da janela da cultura | 192–308 KB cada |
+| `data/clima/estadual.json` | climatologia mensal (P10–P90) + série anual estadual | 1 KB |
+| `data/previsoes/{cultura}.json` | projeção estadual + municipal (P10/P50/P90) + backtest (RMSE/MAE/viés) | 37–47 KB cada |
+| `data/sintese.json` | comparação entre as três culturas | 1 KB |
+
+Build roda em segundos (`cd site && python build_dados.py`, só depende de
+`pandas` + `pipeline/culturas.py`/`caminhos.py` para a lista de culturas e as
+raízes de `dados/`/`resultados/` — não roda nenhuma etapa pesada). O JSON
+gerado (`site/public/data/`) é gitignored: recriável a qualquer momento, o CI
+da Fase 3 regenera antes de cada deploy.
 
 Regras do contrato (para não quebrar o frontend quando os dados evoluírem):
 
 - **Campos só são adicionados, nunca renomeados/removidos** sem bump de versão em
   `meta.json`.
-- Todo número vem **já calculado** (nada de o frontend fazer regressão ou
-  ponderação); unidades no nome do campo (`area_ha`, `rend_kg_ha`, `preco_real_rs_sc`).
+- Todo número vem **já calculado e arredondado** (nada de o frontend fazer
+  regressão ou ponderação).
 - Valores ausentes = `null`, nunca `0` nem `""`.
 - O frontend **busca (`fetch`) o JSON em runtime**, não embute no bundle — assim
   um dado novo só precisa reexportar o JSON, sem rebuildar o frontend.
@@ -266,7 +275,7 @@ qualquer código de site.
 | Fase | Entrega | Depende de | Esforço |
 |---|---|---|---|
 | **0. Reorganização** ✅ | Árvore nova, caminhos centralizados em `caminhos.py`, pipeline `--todas` passando | — | feito |
-| **1. Contrato de dados** | `site/build_dados.py` gera todos os JSON; `site/CONTRATO.md`; validação de tamanho (gzip) | Fase 0 | ~1 dia |
+| **1. Contrato de dados** ✅ | `site/build_dados.py` gera todos os JSON; `site/CONTRATO.md`; validação de tamanho (gzip) | Fase 0 | feito |
 | **2. Frontend MVP** | Astro + páginas culturas/clima/previsões/metodologia; gráficos ECharts; tabela municipal; deploy manual no Cloudflare Pages | Fase 1 | ~3–5 dias |
 | **3. CI/CD** | GitHub Action build+deploy no push; domínio safra-clima-rs.com.br; Umami; página "sobre" com disclaimer | Fase 2 | ~half day |
 | **4. v2** | Mapa coroplético (Leaflet + malha IBGE), comparador de culturas/municípios, permalinks com estado na URL, download por recorte | Fase 3 | ~3–5 dias |

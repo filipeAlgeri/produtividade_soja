@@ -4,3 +4,11 @@ __pycache__/
 
 # Cache local dos ZIPs anuais do INMET (~1,6 GB) -- regenerável via etapa 2
 inmet_rs/zips/
+
+# JSON do site -- gerado por site/build_dados.py a partir de dados/ e
+# resultados/, recriável a qualquer momento (o CI regenera antes do deploy)
+site/public/data/
+
+# Frontend (Fase 2)
+site/node_modules/
+site/dist/
