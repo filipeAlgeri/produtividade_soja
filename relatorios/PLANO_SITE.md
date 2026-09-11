@@ -115,31 +115,45 @@ virar gráficos interativos na v2.
 
 ---
 
-## 3. O frontend (`site/src/`)
+## 3. O frontend (`site/src/`) — ✅ implementado (Fase 2)
 
-**Stack recomendada:** [Astro](https://astro.build) — gera HTML estático, zero
-JS por padrão, "ilhas" de interatividade só onde há gráfico. Alternativa mais
-enxuta: HTML puro + [Vite](https://vitejs.dev). Ambos precisam de Node/npm no
-fluxo de build (só na máquina de dev e no CI, não no servidor).
+Stack: [Astro](https://astro.build) 7 (HTML estático, zero JS por padrão) +
+[ECharts](https://echarts.apache.org) 6 via **import modular**
+(`echarts/core` + só os módulos usados — `LineChart`, `BarChart`,
+`ScatterChart`, `CustomChart`; ~600 KB, um chunk só, compartilhado e
+cacheado entre as páginas que têm gráfico). Tabela municipal é vanilla JS
+(busca + ordenação por coluna, sem lib — ~450 linhas não precisa de
+virtualização). Mapa continua v2 (Leaflet + malha do IBGE).
 
-- **Gráficos:** [ECharts](https://echarts.apache.org) (lida bem com muitas
-  séries, zoom, tema claro/escuro, exportar PNG) — carregado do CDN permitido.
-  Chart.js é a opção mais simples se ECharts parecer demais.
-- **Tabela municipal:** ordenável e com busca por nome de município; ~450 linhas,
-  não precisa de virtualização.
-- **Mapa (v2):** Leaflet + malha municipal do RS (IBGE, TopoJSON simplificado).
+Todo dado é buscado por `fetch` em runtime (nunca embutido no build) — fiel
+ao contrato da Fase 1: atualizar `site/public/data/*.json` não exige
+rebuildar o frontend.
 
-**Páginas do MVP:**
+**Páginas entregues** (as 5 do esboço original; "download CSV do recorte" e
+"clima por município" na página de clima ficaram para a v2 — o clima
+intra-safra por município já aparece embutido na tabela/gráfico de cada
+cultura, só não tem export):
 
 | Rota | Conteúdo |
 |---|---|
-| `/` | Home: destaque das previsões do ano, 3 cards (soja/milho/trigo) com números-chave, link para metodologia |
-| `/culturas/soja`, `/milho`, `/trigo` | Série estadual (rendimento, área, produção, preço) + seletor de município + tabela pesquisável + download CSV do recorte |
-| `/clima` | Climatologia mensal do RS + clima por município (estação pareada, índices intra-safra) |
-| `/previsoes` | Previsões P10/P50/P90 detalhadas (estadual + municipal) + gráfico do backtest + explicação do método e das limitações |
-| `/metodologia` | Fontes de dados, o que o modelo faz, o que foi testado e descartado, limitações — reaproveita os `relatorios/*.md` |
+| `/` | Previsões do ano em destaque (3 cards), o que o site oferece |
+| `/culturas/{soja,milho,trigo}` | Números do último ano, série estadual (área+rendimento), valor da produção (nominal x real), preço implícito (nominal x real), seletor de município + gráfico, tabela municipal pesquisável/ordenável |
+| `/clima` | Climatologia mensal (faixa P10–P90 de chuva + temperatura) e série anual estadual |
+| `/previsoes` | Fan chart (histórico + P10/P50/P90) e backtest (RMSE/MAE/viés) por cultura |
+| `/metodologia` | Fontes, como o modelo funciona, comparação entre culturas, limitações, disclaimer explícito |
 
-Idioma: **pt-BR** apenas. Acessibilidade e responsivo (mobile) desde o MVP.
+Idioma: pt-BR. Responsivo (testado em 390px) e com suporte a tema escuro via
+`prefers-color-scheme` (os gráficos ECharts leem as cores do tema em runtime
+de custom properties do CSS, não ficam presos ao claro).
+
+**Validação:** build real das 7 rotas + smoke test em Chrome headless (sem
+erros de console/rede em nenhuma) + inspeção visual (claro/escuro/mobile). No
+caminho, corrigido um bug de dados real: a série anual de clima usava
+`inmet_rs_anual_estadual.csv`, que soma a chuva de todas as estações do ano
+em vez de tirar uma média — crescia de ~400 mm (2000, 1 estação) a ~86.000 mm
+(2023, 45 estações). Recalculada em `build_dados.py` com a mesma lógica
+estação→ano→estado da climatologia mensal; números agora batem com a seca de
+2020/21 e a chuva de 2023 já descritas nos relatórios.
 
 ---
 
@@ -276,7 +290,7 @@ qualquer código de site.
 |---|---|---|---|
 | **0. Reorganização** ✅ | Árvore nova, caminhos centralizados em `caminhos.py`, pipeline `--todas` passando | — | feito |
 | **1. Contrato de dados** ✅ | `site/build_dados.py` gera todos os JSON; `site/CONTRATO.md`; validação de tamanho (gzip) | Fase 0 | feito |
-| **2. Frontend MVP** | Astro + páginas culturas/clima/previsões/metodologia; gráficos ECharts; tabela municipal; deploy manual no Cloudflare Pages | Fase 1 | ~3–5 dias |
+| **2. Frontend MVP** ✅ (falta o deploy) | Astro + páginas culturas/clima/previsões/metodologia; gráficos ECharts; tabela municipal | Fase 1 | feito |
 | **3. CI/CD** | GitHub Action build+deploy no push; domínio safra-clima-rs.com.br; Umami; página "sobre" com disclaimer | Fase 2 | ~half day |
 | **4. v2** | Mapa coroplético (Leaflet + malha IBGE), comparador de culturas/municípios, permalinks com estado na URL, download por recorte | Fase 3 | ~3–5 dias |
 | **5. Atualização intra-ano** (opcional/futuro) | Coletor incremental de clima via API + modo "safra parcial" na projeção + cron semanal | Fase 3 | ver § 7 |
