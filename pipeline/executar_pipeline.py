@@ -27,8 +27,9 @@ import sys
 from pathlib import Path
 
 from culturas import CULTURAS, get_cultura
+from caminhos import DIR_CLIMA
 
-PATH_INMET_MENSAL = "inmet_rs/inmet_rs_mensal.csv"
+PATH_INMET_MENSAL = str(DIR_CLIMA / "inmet_rs_mensal.csv")
 
 
 def definir_etapas(cultura) -> list:

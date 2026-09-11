@@ -1,0 +1,350 @@
+# Plano — Site de Informações Agrícolas do RS
+
+Transformar o pipeline atual (coleta → limpeza → modelagem → projeção de safra
+para soja, milho e trigo no RS) em um **site público** onde o visitante possa:
+
+1. **Séries históricas por cultura** (soja, milho, trigo) — rendimento (kg/ha),
+   área plantada e colhida (ha), quantidade produzida (t) e valor da produção
+   (R$), a **nível estadual e municipal**, 2000–2023.
+2. **Áreas plantadas** — a mesma série de área, com destaque para a disputa de
+   área no verão (soja × milho) e a série de trigo no inverno.
+3. **Preços** — temos, sim, histórico de preço, exibido **a nível estadual**
+   (o preço implícito é ruidoso em municípios pequenos; no nível municipal
+   mostramos só valor da produção):
+   - **preço implícito** = valor da produção ÷ quantidade produzida, para as três
+     culturas (SIDRA/PAM);
+   - **preço real da soja** já deflacionado pelo IPCA (`preco_soja_real` no
+     painel de features);
+   - **ONI** (El Niño / La Niña) como contexto climático.
+4. **Clima no RS** — climatologia mensal (precipitação e temperatura), séries
+   anuais e, por município, o clima da estação meteorológica pareada e os
+   índices intra-safra (dias secos, dias de calor, geadas, déficit hídrico).
+5. **Previsões de colheita do ano corrente** — distribuição P10 / P50 / P90 de
+   rendimento, área e produção (estadual e municipal), com o *backtest*
+   walk-forward como aval de credibilidade.
+
+Decisões já tomadas: **site estático** com JSON pré-computado, hospedagem
+gratuita; **MVP** = estadual completo + municipal por gráfico/tabela pesquisável
+(mapa coroplético fica para a v2); previsões **exibidas** (pré-computadas, sem
+recálculo pelo usuário); domínio **safra-clima-rs.com.br** (já registrado);
+repositório **público**; frontend em **Astro**; disclaimer/licença explícitos
+no rodapé e na página de metodologia. Ver § 8 para o fechamento de todas as
+decisões, incluindo analytics.
+
+---
+
+## 1. Por que site estático resolve
+
+Os dados de base mudam **uma vez por ano** (SIDRA/PAM publica a safra fechada;
+o INMET consolida o histórico). Não há nada dinâmico por visitante. Então:
+
+- **Nenhum servidor para manter.** O site é um punhado de arquivos HTML/JS/JSON
+  servidos de um CDN.
+- **Grátis de verdade e sem limite prático de uso** — Cloudflare Pages ou
+  GitHub Pages não cobram por banda em um site desse porte.
+- **Carrega instantâneo** e não "dorme" como um free tier de backend.
+- **Reprodutível**: o site é uma função pura dos CSVs versionados no repo.
+
+A arquitetura tem **três camadas** e uma **costura** entre elas:
+
+```
+  pipeline/ (Python, anual)        →  já existe
+        │  gera CSVs
+        ▼
+  dados/*.csv  (versionados no git)
+        │
+        ▼
+  site/build_dados.py  (Python, novo, fino)   →  lê CSV, escreve JSON
+        │
+        ▼
+  ─────────── CONTRATO DE DADOS (JSON com schema estável) ───────────   ◄── a costura
+        │
+        ▼
+  site/src/  (frontend estático, novo)  →  só conhece o JSON
+        │
+        ▼
+  Cloudflare Pages / GitHub Pages   (deploy via GitHub Actions)
+```
+
+**A costura é o contrato de dados** (os arquivos JSON e o formato deles). O
+frontend só sabe ler esse JSON. *Como* o JSON é gerado — uma vez por ano na mão,
+ou toda semana por um job agendado — fica escondido atrás da costura. Essa é a
+resposta à sua pergunta sobre o futuro (§ 7).
+
+---
+
+## 2. O contrato de dados (`site/build_dados.py`)
+
+Um script Python novo, curto, sem dependência do resto do pipeline além de
+`pandas`. Lê os CSVs de `dados/` e escreve JSON em `site/public/data/`.
+O schema fica documentado em `site/CONTRATO.md`.
+
+| Arquivo JSON | Conteúdo | Fonte (CSV) | Tamanho aprox. (gzip) |
+|---|---|---|---|
+| `data/meta.json` | culturas, anos cobertos, data da última atualização, versão do modelo, hash do pipeline | — | < 1 KB |
+| `data/municipios.json` | `[{codigo, nome, lat, lon}]` (497 municípios) | `pareamento_municipio_estacao.csv` | ~15 KB |
+| `data/estadual/{cultura}.json` | série anual **estadual** agregada: área plantada/colhida, produção, rendimento ponderado, valor da produção (nominal **e** deflacionado pelo IPCA), preço implícito, preço real (soja) | `dados/painel/painel_{c}_clima_rs.csv` + `ipca_anual.csv` | ~3 KB cada |
+| `data/serie/{cultura}.json` | série anual **por município** (todos os campos SIDRA + clima resumido), carregada sob demanda ao abrir a página da cultura | `dados/painel/painel_{c}_clima_features.csv` | ~150–250 KB cada |
+| `data/clima/estadual.json` | climatologia mensal (precip/temp, faixa P10–P90) + série anual estadual | `dados/clima/inmet_rs_mensal.csv` | ~10 KB |
+| `data/clima/municipal.json` | clima anual + índices intra-safra por município/ano | `dados/painel/painel_{c}_clima_features.csv` | ~200 KB |
+| `data/previsoes/{cultura}.json` | projeção estadual (2024–2026) + projeção municipal + resumo do backtest (RMSE, MAE, viés, baselines) | `resultados/projecao/{c}/*.csv` | ~50 KB cada |
+| `data/sintese.json` | competição de área no verão, comparativo entre culturas, substituição municipal | `resultados/sintese/*.csv` | ~20 KB |
+
+Regras do contrato (para não quebrar o frontend quando os dados evoluírem):
+
+- **Campos só são adicionados, nunca renomeados/removidos** sem bump de versão em
+  `meta.json`.
+- Todo número vem **já calculado** (nada de o frontend fazer regressão ou
+  ponderação); unidades no nome do campo (`area_ha`, `rend_kg_ha`, `preco_real_rs_sc`).
+- Valores ausentes = `null`, nunca `0` nem `""`.
+- O frontend **busca (`fetch`) o JSON em runtime**, não embute no bundle — assim
+  um dado novo só precisa reexportar o JSON, sem rebuildar o frontend.
+
+Os PNGs de diagnóstico já existentes (`resultados/eda/`, `resultados/modelo/`)
+entram no MVP como imagens de "ficha técnica" na página de metodologia; podem
+virar gráficos interativos na v2.
+
+---
+
+## 3. O frontend (`site/src/`)
+
+**Stack recomendada:** [Astro](https://astro.build) — gera HTML estático, zero
+JS por padrão, "ilhas" de interatividade só onde há gráfico. Alternativa mais
+enxuta: HTML puro + [Vite](https://vitejs.dev). Ambos precisam de Node/npm no
+fluxo de build (só na máquina de dev e no CI, não no servidor).
+
+- **Gráficos:** [ECharts](https://echarts.apache.org) (lida bem com muitas
+  séries, zoom, tema claro/escuro, exportar PNG) — carregado do CDN permitido.
+  Chart.js é a opção mais simples se ECharts parecer demais.
+- **Tabela municipal:** ordenável e com busca por nome de município; ~450 linhas,
+  não precisa de virtualização.
+- **Mapa (v2):** Leaflet + malha municipal do RS (IBGE, TopoJSON simplificado).
+
+**Páginas do MVP:**
+
+| Rota | Conteúdo |
+|---|---|
+| `/` | Home: destaque das previsões do ano, 3 cards (soja/milho/trigo) com números-chave, link para metodologia |
+| `/culturas/soja`, `/milho`, `/trigo` | Série estadual (rendimento, área, produção, preço) + seletor de município + tabela pesquisável + download CSV do recorte |
+| `/clima` | Climatologia mensal do RS + clima por município (estação pareada, índices intra-safra) |
+| `/previsoes` | Previsões P10/P50/P90 detalhadas (estadual + municipal) + gráfico do backtest + explicação do método e das limitações |
+| `/metodologia` | Fontes de dados, o que o modelo faz, o que foi testado e descartado, limitações — reaproveita os `relatorios/*.md` |
+
+Idioma: **pt-BR** apenas. Acessibilidade e responsivo (mobile) desde o MVP.
+
+---
+
+## 4. Hospedagem e CI/CD
+
+**Recomendado: Cloudflare Pages.** Banda ilimitada, build a partir do repo
+GitHub, domínio `*.pages.dev` grátis, HTTPS automático, domínio próprio sem
+custo extra. **Alternativa: GitHub Pages** (mais simples se já está no GitHub;
+cota de 100 GB/mês é folgada para este porte).
+
+**GitHub Actions** (`.github/workflows/deploy.yml`):
+
+1. Dispara em `push` na `main`.
+2. `pip install` mínimo (pandas) → roda `site/build_dados.py` (os CSVs já estão
+   versionados; **não** roda o pipeline pesado).
+3. `npm ci && npm run build` no `site/`.
+4. Publica no Cloudflare Pages / GitHub Pages.
+
+Custo de Actions: repositório **público** = minutos ilimitados; privado = 2000
+min/mês (este build leva ~1–2 min). Repositório **público** — decidido.
+
+**Domínio.** `safra-clima-rs.com.br` já está registrado. No Cloudflare Pages,
+domínio próprio é gratuito: aponta o DNS do domínio para a Cloudflare (mudar os
+nameservers no registrador, ou manter o registrador e só criar os registros
+`CNAME`/`A` que o painel do Pages indica) e ativa HTTPS automático. Sem custo
+recorrente além do já pago pelo domínio.
+
+### Analytics — de que regiões vêm os acessos
+
+Como o site é focado no RS, a pergunta relevante é **de qual estado/região do
+Brasil** vem o acesso — não só "Brasil vs. resto do mundo". Isso muda a
+recomendação:
+
+- **Cloudflare Web Analytics** (nativo do Pages, um clique, sem cookies, sem
+  banner de consentimento) é a opção mais simples e gratuita, mas só quebra por
+  **país** — não serve para responder "de que região do RS/Brasil".
+- **Recomendado: [Umami Cloud](https://umami.is)**, plano gratuito. Um único
+  `<script>` na página, sem servidor para manter, sem cookies (não precisa de
+  banner de consentimento), e o painel já quebra visitas por país/região/cidade
+  (geolocalização por IP, sem guardar IP bruto) — dá exatamente "de que regiões
+  vêm os usuários". Conferir o limite de eventos/mês do plano gratuito no
+  cadastro; para o volume esperado de um site regional deve sobrar folga.
+- **v2, se quiser controle total dos dados de acesso:** um Cloudflare Worker
+  próprio como beacon de analytics, gravando em Workers KV/D1 (ambos com tier
+  gratuito generoso) — o objeto de requisição do Worker já vem com
+  país/região/cidade do visitante. Mais setup, zero dependência de terceiro,
+  mesma filosofia de custo zero do resto do site. Fica como evolução, não
+  bloqueia o MVP.
+
+---
+
+## 5. Reorganização de diretórios (Fase 0) — ✅ concluída
+
+Árvore antiga: 11 scripts e ~19 CSVs soltos na raiz. Árvore nova, já aplicada:
+
+```
+safra-clima-rs/                     (sugestão de novo nome do repo)
+├── pipeline/                       ← todos os .py atuais, movidos
+│   ├── culturas.py
+│   ├── caminhos.py                 ← NOVO: base paths (dados/, resultados/)
+│   ├── executar_pipeline.py
+│   ├── coleta_sidra_pam.py
+│   ├── coleta_inmet_rs.py
+│   ├── coleta_umidade_solo.py
+│   ├── parear_estacoes_municipios.py
+│   ├── eda_clima.py
+│   ├── modelagem_clima.py
+│   ├── features_intrasafra.py
+│   ├── projecao_clima.py
+│   ├── sintese_multicultura.py
+│   └── requirements.txt
+├── dados/                          ← CSVs versionados (hoje na raiz)
+│   ├── sidra/      {cultura}_rs_bruto.csv, {cultura}_rs_limpo.csv
+│   ├── clima/      inmet_rs_{diario,mensal,anual_estadual}.csv,
+│   │               nasa_power_umidade_solo.csv, pareamento_municipio_estacao.csv
+│   ├── aux/        oni_rs.csv, ipca_anual.csv
+│   └── painel/     painel_{cultura}_clima_rs.csv, painel_{cultura}_clima_features.csv
+├── resultados/                     ← saídas do pipeline (hoje eda_output/ etc.)
+│   ├── eda/{cultura}/
+│   ├── modelo/{cultura}/
+│   ├── projecao/{cultura}/
+│   └── sintese/
+├── relatorios/                     ← os .md de análise
+│   ├── RELATORIO.md, RELATORIO_milho.md, RELATORIO_trigo.md, RELATORIO_multicultura.md
+│   ├── PLANO_EXPANSAO_CULTURAS.md
+│   └── PLANO_SITE.md               (este arquivo)
+├── site/                           ← NOVO
+│   ├── build_dados.py              CSV → JSON (o contrato)
+│   ├── CONTRATO.md                 schema do JSON
+│   ├── src/                        páginas + componentes (Astro)
+│   ├── public/data/                JSON gerado (gitignored; recriável)
+│   └── package.json
+├── .github/workflows/deploy.yml    ← NOVO
+├── inmet_rs/zips/                   (cache local do INMET, já no .gitignore)
+└── README.md                       índice do monorepo
+```
+
+### Impacto no código (feito)
+
+`culturas.py` já centralizava a maior parte das convenções de caminho (as
+`@property` `path_sidra_limpo`, `dir_eda`, etc.). O que foi feito:
+
+1. Criado `pipeline/caminhos.py` com `DIR_SIDRA`, `DIR_CLIMA`, `DIR_AUX`,
+   `DIR_PAINEL`, `DIR_EDA`, `DIR_MODELO`, `DIR_PROJECAO`, `DIR_SINTESE` e
+   `DIR_INMET_ZIPS` — resolvidos a partir de `Path(__file__)`, não do
+   diretório de trabalho, então funcionam rodando de qualquer lugar.
+2. As `@property` de `Cultura` (em `culturas.py`) agora prefixam essas raízes
+   em vez de devolver nomes de arquivo soltos.
+3. Ajustadas as constantes de módulo fora de `culturas.py`: `PATH_INMET_MENSAL`
+   em `executar_pipeline.py`; `PATH_CLIMA_MENSAL`/`PATH_CLIMA_DIARIO`/
+   `PATH_UMIDADE_SOLO`/`PATH_PAREAMENTO`/`PATH_ONI`/`PATH_IPCA` em
+   `features_intrasafra.py`, `eda_clima.py` e `parear_estacoes_municipios.py`;
+   `PATH_ESTACOES`/`PATH_SAIDA` em `coleta_umidade_solo.py`; os `DIR_SAIDA`
+   de `coleta_inmet_rs.py`, `modelagem_clima.py`, `projecao_clima.py` e
+   `sintese_multicultura.py`; e as leituras de `{cultura}_rs_limpo.csv` e
+   `projecao_output/{cultura}/*.csv` em `sintese_multicultura.py`, que
+   passaram a usar `CULTURAS[slug].path_sidra_limpo` / `.dir_projecao`.
+4. Validado rodando `executar_pipeline.py --a-partir-de 3 --ate 7` para as
+   três culturas + `sintese_multicultura.py`, todos OK. Os únicos diffs de
+   conteúdo nas saídas foram o timestamp do `statsmodels` nos `.txt` de
+   modelagem e um refresh natural do cache de IPCA (mais um mês de 2026
+   publicado) — nenhum coeficiente, R² ou número de projeção mudou.
+
+**Risco:** baixo, mas mecânico — um caminho esquecido quebra uma etapa. Mitigado
+pelo próprio orquestrador (confere o arquivo de saída de cada etapa) e pela
+rodada completa acima. Feito num branch isolado (`fase0-reorg-site`), antes de
+qualquer código de site.
+
+---
+
+## 6. Roadmap por fases
+
+| Fase | Entrega | Depende de | Esforço |
+|---|---|---|---|
+| **0. Reorganização** ✅ | Árvore nova, caminhos centralizados em `caminhos.py`, pipeline `--todas` passando | — | feito |
+| **1. Contrato de dados** | `site/build_dados.py` gera todos os JSON; `site/CONTRATO.md`; validação de tamanho (gzip) | Fase 0 | ~1 dia |
+| **2. Frontend MVP** | Astro + páginas culturas/clima/previsões/metodologia; gráficos ECharts; tabela municipal; deploy manual no Cloudflare Pages | Fase 1 | ~3–5 dias |
+| **3. CI/CD** | GitHub Action build+deploy no push; domínio safra-clima-rs.com.br; Umami; página "sobre" com disclaimer | Fase 2 | ~half day |
+| **4. v2** | Mapa coroplético (Leaflet + malha IBGE), comparador de culturas/municípios, permalinks com estado na URL, download por recorte | Fase 3 | ~3–5 dias |
+| **5. Atualização intra-ano** (opcional/futuro) | Coletor incremental de clima via API + modo "safra parcial" na projeção + cron semanal | Fase 3 | ver § 7 |
+
+Manutenção anual (depois de pronto): rodar o pipeline quando a PAM fechar
+(~algumas horas, a maior parte é download do INMET), `git push`, o CI publica.
+
+---
+
+## 7. E se, no futuro, eu quiser consumir APIs externas com mais frequência?
+
+**Cenário:** acompanhar as condições meteorológicas ao longo do ano e
+**atualizar as previsões** antes da safra fechar — em vez de só uma vez por ano.
+
+**Resposta curta: poucas modificações, e nenhuma reescrita** — desde que a
+costura do § 1 (o contrato de dados) seja respeitada agora. Detalhando:
+
+### O que NÃO muda
+
+- **O frontend inteiro.** Ele lê `data/previsoes/{cultura}.json` com um formato
+  fixo. Se esse JSON passa a ser regenerado toda semana em vez de todo ano, o
+  site não percebe — só mostra números mais novos e a data de `meta.json`.
+- **`site/build_dados.py`** (ou quase nada): ele lê os CSVs de saída do pipeline.
+- **A hospedagem e o custo.** Continua site estático, continua R$ 0.
+
+### O que você ADICIONA (incremental, isolado)
+
+1. **Um coletor de clima quase-em-tempo-real** — script novo e autônomo em
+   `pipeline/`, no mesmo molde dos `coleta_*.py` atuais. Fontes gratuitas com
+   dado corrente: API de estações do INMET, NASA POWER (diário, ~2 dias de
+   atraso), ou [Open-Meteo](https://open-meteo.com) (grátis, sem chave). Escreve
+   no mesmo formato de `inmet_rs_diario.csv`.
+
+2. **Modo "safra parcial" na projeção.** `projecao_clima.py` **já separa** clima
+   *observado* de cenário *simulado* (é o que ele faz no backtest: prevê o ano T
+   com o clima real de T). Estender para: "use o clima observado dos meses já
+   decorridos da safra-alvo e simule por Monte Carlo só os meses que faltam".
+   É uma flag e ~50–100 linhas, não um modelo novo.
+
+3. **Um agendamento.** Um segundo GitHub Action com `schedule: cron` (ex.:
+   semanal, out–abr) que roda: coletor incremental → `projecao_clima.py --parcial`
+   → `build_dados.py` → deploy. GitHub Actions agendado é gratuito.
+
+4. **No site**, no máximo: um selo "previsão atualizada em DD/MM, com clima
+   observado até o mês M" lendo um campo novo de `meta.json`. Aditivo.
+
+### Quando você precisaria de um backend (e como evitar)
+
+Só se quiser **recálculo disparado pelo usuário** (ele mexe num controle e o
+modelo roda na hora). Você já optou por não ter isso. Enquanto a atualização for
+por lote (agendada), o site estático serve indefinidamente.
+
+### Decisões de agora que mantêm a porta aberta
+
+- `build_dados.py` lê de `dados/` com schema estável (Fase 0/1).
+- Frontend carrega JSON por `fetch` em runtime, **não** embutido no bundle.
+- `meta.json` carrega `data_atualizacao` e `clima_observado_ate` desde o MVP
+  (mesmo que no MVP seja sempre "safra fechada").
+- `projecao_clima.py` mantém a fronteira "clima observado × cenário simulado"
+  explícita (já mantém).
+
+Com isso, a Fase 5 é **acréscimo**, não refatoração.
+
+---
+
+## 8. Decisões fechadas
+
+| Item | Decisão |
+|---|---|
+| Nome / domínio | `safra-clima-rs.com.br` (já registrado) |
+| Repositório | Público |
+| Frontend | Astro (implica Node/npm no dev e no CI, não no servidor) |
+| Disclaimer/licença | Explícito no rodapé e na página de metodologia — dados públicos (IBGE/INMET), previsões são estimativas estatísticas com incerteza declarada |
+| Valor da produção | Nominal **e** deflacionado pelo IPCA, lado a lado |
+| Escopo de preço | Só nível estadual; nível municipal mostra valor da produção, não preço |
+| Analytics | Umami Cloud (free), por dar região/país/cidade sem cookie — ver § 4 |
+
+**Fase 0 concluída** (branch `fase0-reorg-site`, pendente de revisão/merge).
+Próximo passo: Fase 1 — `site/build_dados.py`, já com uma árvore estável de
+`dados/`/`resultados/` para apontar.

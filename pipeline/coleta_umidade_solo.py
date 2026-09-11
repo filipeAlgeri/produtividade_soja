@@ -30,8 +30,10 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-PATH_ESTACOES = "inmet_rs/inmet_rs_mensal.csv"
-PATH_SAIDA = "nasa_power_umidade_solo.csv"
+from caminhos import DIR_CLIMA
+
+PATH_ESTACOES = str(DIR_CLIMA / "inmet_rs_mensal.csv")
+PATH_SAIDA = str(DIR_CLIMA / "nasa_power_umidade_solo.csv")
 
 ANO_INICIO = 2000
 ANO_FIM = 2023

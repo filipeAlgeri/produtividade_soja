@@ -53,6 +53,8 @@ import numpy as np
 import pandas as pd
 from pathlib import Path
 
+from caminhos import DIR_CLIMA, DIR_INMET_ZIPS
+
 # ----------------------------------------------------------------------------
 # Configuração
 # ----------------------------------------------------------------------------
@@ -60,10 +62,8 @@ from pathlib import Path
 ANO_INICIO = 2000
 ANO_FIM = 2023
 
-DIR_SAIDA = Path("./inmet_rs")
-DIR_SAIDA.mkdir(exist_ok=True)
-DIR_ZIPS = DIR_SAIDA / "zips"        # cache local dos ZIPs anuais do INMET
-DIR_ZIPS.mkdir(exist_ok=True)
+DIR_SAIDA = DIR_CLIMA
+DIR_ZIPS = DIR_INMET_ZIPS        # cache local dos ZIPs anuais do INMET (fora de dados/)
 
 # Dia com pelo menos isto de registros horários válidos entra nas estatísticas
 # diárias; abaixo disso o dia vira NaN (evita dia parcial contaminar contagem

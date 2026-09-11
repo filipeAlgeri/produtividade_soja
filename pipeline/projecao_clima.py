@@ -51,8 +51,9 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 from culturas import RENOMEAR_SIDRA, adicionar_argumento_cultura, get_cultura
+from caminhos import DIR_PROJECAO
 
-DIR_SAIDA = Path("projecao_output")   # sobrescrito em main() com a subpasta da cultura
+DIR_SAIDA = DIR_PROJECAO   # sobrescrito em main() com a subpasta da cultura
 
 
 def derivar_features(df: pd.DataFrame) -> pd.DataFrame:

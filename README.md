@@ -5,11 +5,12 @@ como fatores climáticos (precipitação, temperatura, geadas) se relacionam
 com a produtividade das lavouras nos municípios do RS.
 
 Cobre **soja**, **milho** e **trigo**, cada um com relatório próprio
-([`RELATORIO.md`](RELATORIO.md) · [`RELATORIO_milho.md`](RELATORIO_milho.md) ·
-[`RELATORIO_trigo.md`](RELATORIO_trigo.md)) e uma síntese comparativa
-([`RELATORIO_multicultura.md`](RELATORIO_multicultura.md) · [versão visual](https://claude.ai/code/artifact/4aa00818-9b82-4973-8673-53d673ab0131)).
-A estrutura é parametrizada por cultura (`culturas.py`, flag `--cultura`); o
-roteiro está em [`PLANO_EXPANSAO_CULTURAS.md`](PLANO_EXPANSAO_CULTURAS.md). O
+([`relatorios/RELATORIO.md`](relatorios/RELATORIO.md) ·
+[`relatorios/RELATORIO_milho.md`](relatorios/RELATORIO_milho.md) ·
+[`relatorios/RELATORIO_trigo.md`](relatorios/RELATORIO_trigo.md)) e uma síntese comparativa
+([`relatorios/RELATORIO_multicultura.md`](relatorios/RELATORIO_multicultura.md) · [versão visual](https://claude.ai/code/artifact/4aa00818-9b82-4973-8673-53d673ab0131)).
+A estrutura é parametrizada por cultura (`pipeline/culturas.py`, flag `--cultura`); o
+roteiro está em [`relatorios/PLANO_EXPANSAO_CULTURAS.md`](relatorios/PLANO_EXPANSAO_CULTURAS.md). O
 clima (etapa 2) é coletado uma vez e compartilhado entre as culturas.
 
 Projeto criado como exercício prático de estatística aplicada: partindo de
@@ -17,8 +18,12 @@ dados 100% públicos (IBGE/SIDRA e INMET), o pipeline cobre o ciclo completo
 — coleta → limpeza → cruzamento espacial → análise exploratória → regressão
 → projeção da safra futura (efeitos fixos + Monte Carlo, com backtesting).
 
+Em andamento: transformar isso num **site público** (dados históricos +
+previsões da safra corrente, estadual e municipal) — ver o plano em
+[`relatorios/PLANO_SITE.md`](relatorios/PLANO_SITE.md).
+
 > **Relatório de consolidação** (a projeção, o que o backtest validou, o que não
-> funcionou): [`RELATORIO.md`](RELATORIO.md) · versão visual em
+> funcionou): [`relatorios/RELATORIO.md`](relatorios/RELATORIO.md) · versão visual em
 > <https://claude.ai/code/artifact/02ed367d-3074-41af-a7f1-93608c51f6d3>
 
 ## Pergunta de pesquisa
@@ -35,31 +40,47 @@ soja entre municípios do RS e ao longo dos anos?
 | [kelvins/municipios-brasileiros](https://github.com/kelvins/municipios-brasileiros) | Latitude/longitude de todos os municípios do Brasil | Município | CSV no GitHub |
 | NOAA/CPC · NASA POWER · SIDRA/IBGE (tabela 1737) | ONI, umidade de solo e IPCA — todos **testados e fora do modelo** (etapa 6) | Ano | APIs públicas |
 
+## Estrutura de pastas
+
+```
+pipeline/      scripts do pipeline (só código)
+dados/         CSVs de entrada/intermediários (sidra/, clima/, aux/, painel/)
+resultados/    saídas do pipeline (eda/, modelo/, projecao/, sintese/)
+relatorios/    relatórios e planos em Markdown
+inmet_rs/zips/ cache local dos ZIPs anuais do INMET (gitignored, regenerável)
+```
+
+Os scripts em `pipeline/` importam as raízes de `dados/` e `resultados/` de
+`pipeline/caminhos.py` — nenhum caminho fica espalhado nos scripts. Rode-os
+de dentro de `pipeline/` (`cd pipeline`); os caminhos resolvem a partir daí
+independente do diretório de trabalho.
+
 ## Estrutura do pipeline
 
 O projeto é dividido em 7 etapas, cada uma com seu próprio script. Um
-orquestrador (`executar_pipeline.py`) roda tudo em sequência. Os caminhos
-abaixo são para `--cultura soja` (padrão); `<c>` = slug da cultura.
+orquestrador (`pipeline/executar_pipeline.py`) roda tudo em sequência. Os
+caminhos abaixo são para `--cultura soja` (padrão); `<c>` = slug da cultura.
 
 ```
 0. culturas.py            -> configuração por cultura (categoria SIDRA, janelas
                              fenológicas, limiares, conjuntos de features)
-1. coleta_sidra_pam.py            -> <c>_rs_limpo.csv
-2. coleta_inmet_rs.py             -> inmet_rs/inmet_rs_mensal.csv, inmet_rs_diario.csv   (compartilhado)
-3. parear_estacoes_municipios.py  -> pareamento_municipio_estacao.csv (compart.), painel_<c>_clima_rs.csv
-4. eda_clima.py                   -> eda_output/<c>/*.png
-5. modelagem_clima.py             -> modelo_output/<c>/*.txt, *.png
-6. features_intrasafra.py         -> painel_<c>_clima_features.csv
-7. projecao_clima.py              -> projecao_output/<c>/*.csv, *.png
+1. coleta_sidra_pam.py            -> dados/sidra/<c>_rs_limpo.csv
+2. coleta_inmet_rs.py             -> dados/clima/inmet_rs_mensal.csv, inmet_rs_diario.csv   (compartilhado)
+3. parear_estacoes_municipios.py  -> dados/clima/pareamento_municipio_estacao.csv (compart.), dados/painel/painel_<c>_clima_rs.csv
+4. eda_clima.py                   -> resultados/eda/<c>/*.png
+5. modelagem_clima.py             -> resultados/modelo/<c>/*.txt, *.png
+6. features_intrasafra.py         -> dados/painel/painel_<c>_clima_features.csv
+7. projecao_clima.py              -> resultados/projecao/<c>/*.csv, *.png
 
 opcional (fora do orquestrador):
-   coleta_umidade_solo.py         -> nasa_power_umidade_solo.csv  (compartilhado; lido pela etapa 6)
-   sintese_multicultura.py        -> sintese_output/*  (consolida soja + milho + trigo; roda após os 3 pipelines)
+   coleta_umidade_solo.py         -> dados/clima/nasa_power_umidade_solo.csv  (compartilhado; lido pela etapa 6)
+   sintese_multicultura.py        -> resultados/sintese/*  (consolida soja + milho + trigo; roda após os 3 pipelines)
 ```
 
 Cada etapa lê o arquivo de saída da etapa anterior — por isso a ordem
-importa e todos os scripts devem estar na **mesma pasta**. Todo script que
-depende da cultura aceita `--cultura {soja,milho,trigo}` (padrão `soja`).
+importa e todos os scripts devem estar na **mesma pasta** (`pipeline/`). Todo
+script que depende da cultura aceita `--cultura {soja,milho,trigo}` (padrão
+`soja`).
 
 ### Etapa 1 — Coleta SIDRA (`coleta_sidra_pam.py`)
 
@@ -270,7 +291,7 @@ Um **modelo Nerlove de resposta de oferta ao preço** (`ModeloAreaNerlov`,
 Perde da tendência amortecida no backtest tanto para a soja (elasticidade ~0)
 quanto para o trigo (elasticidade real de ~0,55, mas MAPE 51 % vs 40 % e viés
 +17 %). No trigo, ainda assim, capta a virada de preço de 2023 melhor que a
-tendência para a safra corrente — ver [`RELATORIO_trigo.md`](RELATORIO_trigo.md) § 4.
+tendência para a safra corrente — ver [`relatorios/RELATORIO_trigo.md`](relatorios/RELATORIO_trigo.md) § 4.
 
 Inclui **backtesting walk-forward** de tudo: treina até o ano T, prevê T com o
 clima *observado* de T (isola a qualidade do modelo da qualidade do cenário de
@@ -333,12 +354,17 @@ para o número de produção, que se acumula em projeções de vários anos à f
 ### 1. Instalar dependências
 
 ```bash
+pip install -r pipeline/requirements.txt
+# ou, sem o arquivo:
 pip install requests pandas matplotlib statsmodels linearmodels numpy --break-system-packages
 ```
 
 ### 2. Rodar o pipeline completo
 
+Todos os comandos abaixo rodam de dentro de `pipeline/`:
+
 ```bash
+cd pipeline
 python executar_pipeline.py                 # soja (padrão)
 python executar_pipeline.py --cultura trigo # milho, trigo, ...
 python executar_pipeline.py --todas         # todas as culturas de culturas.py
@@ -347,19 +373,21 @@ python executar_pipeline.py --todas         # todas as culturas de culturas.py
 O orquestrador roda as 7 etapas em sequência e confere se cada uma gerou
 o arquivo de saída esperado antes de seguir para a próxima. Se uma etapa
 falhar, o pipeline para e mostra em qual etapa e por quê. A etapa 2 (INMET)
-é compartilhada: se `inmet_rs/inmet_rs_mensal.csv` já existir, é pulada.
+é compartilhada: se `dados/clima/inmet_rs_mensal.csv` já existir, é pulada.
 
 ### Adicionar uma cultura
 
-Configure uma nova entrada `Cultura(...)` em [`culturas.py`](culturas.py)
+Configure uma nova entrada `Cultura(...)` em [`pipeline/culturas.py`](pipeline/culturas.py)
 (categoria do SIDRA, janelas fenológicas, limiares, conjuntos de features) e
 adicione-a ao dicionário `CULTURAS`. Nenhum outro arquivo precisa mudar. Ver
-[`PLANO_EXPANSAO_CULTURAS.md`](PLANO_EXPANSAO_CULTURAS.md) para o roteiro de
-milho e trigo.
+[`relatorios/PLANO_EXPANSAO_CULTURAS.md`](relatorios/PLANO_EXPANSAO_CULTURAS.md)
+para o roteiro de milho e trigo.
 
 ### 3. Opções do orquestrador
 
 ```bash
+# (dentro de pipeline/)
+
 # Rodar só a partir da etapa 3 (útil se já tiver os dados brutos baixados)
 python executar_pipeline.py --a-partir-de 3
 
@@ -378,8 +406,8 @@ python executar_pipeline.py --continuar-com-erro
 
 ### 4. Rodando uma etapa isolada
 
-Também dá para rodar qualquer script individualmente, desde que o arquivo
-de entrada dele já exista na pasta:
+Também dá para rodar qualquer script individualmente (de dentro de
+`pipeline/`), desde que o arquivo de entrada dele já exista em `dados/`:
 
 ```bash
 python coleta_sidra_pam.py --cultura soja
@@ -424,8 +452,8 @@ python eda_clima.py --cultura soja
 
 A lista de candidatos "fáceis" acabou: ONI, umidade de solo (MERRA-2), preço e
 previsão sazonal (via ENSO) foram todos testados no mesmo backtest e **nenhum
-melhorou o modelo** (RMSE 612, viés +77 kg/ha; ver `RELATORIO.md` § 4). O que
-sobra exige dado pesado ou pago:
+melhorou o modelo** (RMSE 612, viés +77 kg/ha; ver `relatorios/RELATORIO.md` § 4).
+O que sobra exige dado pesado ou pago:
 
 - **ERA5-Land** (~9 km, Copernicus CDS, requer cadastro + NetCDF) — umidade de
   solo e balanço hídrico numa grade que talvez resolva a seca localizada de
@@ -435,5 +463,5 @@ sobra exige dado pesado ou pago:
 - **Previsão sazonal dinâmica** (NMME/ECMWF via CDS) — acrescentaria pouco além
   do ENSO, que já se mostrou fraco; provavelmente não vale o esforço.
 
-Consolidação: [`RELATORIO.md`](RELATORIO.md) e a versão visual em
+Consolidação: [`relatorios/RELATORIO.md`](relatorios/RELATORIO.md) e a versão visual em
 <https://claude.ai/code/artifact/02ed367d-3074-41af-a7f1-93608c51f6d3>.

@@ -28,8 +28,9 @@ from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.stats.stattools import jarque_bera
 
 from culturas import RENOMEAR_SIDRA, adicionar_argumento_cultura, get_cultura
+from caminhos import DIR_MODELO
 
-DIR_SAIDA = Path("modelo_output")   # sobrescrito em __main__ com a subpasta da cultura
+DIR_SAIDA = DIR_MODELO   # sobrescrito em __main__ com a subpasta da cultura
 
 
 def carregar_painel(path: str) -> pd.DataFrame:

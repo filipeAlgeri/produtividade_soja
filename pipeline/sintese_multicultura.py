@@ -14,8 +14,8 @@ Consolida os três pipelines (soja, milho, trigo) numa comparação única:
      - substituição soja <-> milho no nível municipal (correlação das variações
        anuais de área log dentro de cada município).
 
-Entradas: {cultura}_rs_limpo.csv, projecao_output/{cultura}/*.csv
-Saídas:   sintese_output/  (CSVs + PNGs) e um resumo no terminal.
+Entradas: dados/sidra/{cultura}_rs_limpo.csv, resultados/projecao/{cultura}/*.csv
+Saídas:   resultados/sintese/  (CSVs + PNGs) e um resumo no terminal.
 
 Depende de: pandas, numpy, matplotlib
 """
@@ -27,8 +27,9 @@ import numpy as np
 import pandas as pd
 
 from culturas import CULTURAS
+from caminhos import DIR_SINTESE
 
-DIR_SAIDA = Path("sintese_output")
+DIR_SAIDA = DIR_SINTESE
 CULTURAS_ORDEM = ["soja", "milho", "trigo"]
 CORES = {"soja": "#2c7a3f", "milho": "#e08e2a", "trigo": "#4c72b0"}
 
@@ -55,7 +56,7 @@ def carregar_areas() -> pd.DataFrame:
     """Painel município x ano com área colhida (ha) e rendimento (kg/ha) das três culturas."""
     partes = []
     for slug in CULTURAS_ORDEM:
-        d = pd.read_csv(f"{slug}_rs_limpo.csv")
+        d = pd.read_csv(CULTURAS[slug].path_sidra_limpo)
         d = d[pd.to_numeric(d["ano"], errors="coerce").notna()].copy()
         d["ano"] = d["ano"].astype(int)
         d = d.rename(columns={"216": "area", "112": "rend"})
@@ -71,10 +72,11 @@ def tabela_comparativa() -> pd.DataFrame:
     """cultura x (alvo, R² within, resíduo, RMSE modelo/só-tend/persist, projeção 2024)."""
     linhas = []
     for slug in CULTURAS_ORDEM:
-        bt = pd.read_csv(f"projecao_output/{slug}/backtest_municipal.csv")
+        dir_proj = CULTURAS[slug].dir_projecao
+        bt = pd.read_csv(dir_proj / "backtest_municipal.csv")
         rmse = bt.groupby("metodo")["rmse"].mean()
-        proj = pd.read_csv(f"projecao_output/{slug}/projecao_estadual.csv").iloc[0]
-        area_bt = pd.read_csv(f"projecao_output/{slug}/backtest_area.csv")
+        proj = pd.read_csv(dir_proj / "projecao_estadual.csv").iloc[0]
+        area_bt = pd.read_csv(dir_proj / "backtest_area.csv")
         mape = area_bt[area_bt["metodo"] == "tendencia"]["mape_%"].mean()
         linhas.append({
             "cultura": CULTURAS[slug].nome,

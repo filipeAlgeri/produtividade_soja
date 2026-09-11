@@ -3,8 +3,8 @@
 Dep. Variable:       rendimento_kg_ha   R-squared:                        0.2059
 Estimator:                   PanelOLS   R-squared (Between):             -11.700
 No. Observations:                5614   R-squared (Within):               0.2059
-Date:                Thu, Sep 03 2026   R-squared (Overall):             -10.631
-Time:                        08:03:21   Log-likelihood                -4.442e+04
+Date:                Fri, Sep 11 2026   R-squared (Overall):             -10.631
+Time:                        14:27:13   Log-likelihood                -4.442e+04
 Cov. Estimator:             Clustered                                           
                                         F-statistic:                      450.41
 Entities:                         399   P-value                           0.0000

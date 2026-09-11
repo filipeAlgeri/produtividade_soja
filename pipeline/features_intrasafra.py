@@ -50,16 +50,17 @@ import pandas as pd
 import requests
 
 from culturas import adicionar_argumento_cultura, get_cultura
+from caminhos import DIR_CLIMA, DIR_AUX
 
-PATH_CLIMA_MENSAL = "inmet_rs/inmet_rs_mensal.csv"
-PATH_CLIMA_DIARIO = "inmet_rs/inmet_rs_diario.csv"   # opcional (etapa 2 com dado diário)
-PATH_UMIDADE_SOLO = "nasa_power_umidade_solo.csv"    # opcional (coleta_umidade_solo.py)
-PATH_PAREAMENTO = "pareamento_municipio_estacao.csv"
+PATH_CLIMA_MENSAL = str(DIR_CLIMA / "inmet_rs_mensal.csv")
+PATH_CLIMA_DIARIO = str(DIR_CLIMA / "inmet_rs_diario.csv")   # opcional (etapa 2 com dado diário)
+PATH_UMIDADE_SOLO = str(DIR_CLIMA / "nasa_power_umidade_solo.csv")    # opcional (coleta_umidade_solo.py)
+PATH_PAREAMENTO = str(DIR_CLIMA / "pareamento_municipio_estacao.csv")
 
-PATH_ONI = "oni_rs.csv"   # cache local do índice ONI
+PATH_ONI = str(DIR_AUX / "oni_rs.csv")   # cache local do índice ONI
 URL_ONI = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
 
-PATH_IPCA = "ipca_anual.csv"   # cache local do deflator IPCA
+PATH_IPCA = str(DIR_AUX / "ipca_anual.csv")   # cache local do deflator IPCA
 URL_IPCA = "https://apisidra.ibge.gov.br/values/t/1737/n1/1/v/2266/p/all"
 
 # Cobertura mínima de dias com dado válido para gerar cada índice diário.

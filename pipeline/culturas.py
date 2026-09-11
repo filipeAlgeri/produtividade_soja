@@ -22,6 +22,8 @@ Ex. soja (safra de verão): a safra Y vai de out/Y-1 a abr/Y.
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from caminhos import DIR_SIDRA, DIR_PAINEL, DIR_EDA, DIR_MODELO, DIR_PROJECAO
+
 
 def _conjuntos_features_verao(janela_critica: str, janela_ampla: str) -> list:
     """
@@ -151,19 +153,19 @@ class Cultura:
     # ------------------------------------------------------------------
     @property
     def path_sidra_bruto(self) -> str:
-        return f"{self.slug}_rs_bruto.csv"
+        return str(DIR_SIDRA / f"{self.slug}_rs_bruto.csv")
 
     @property
     def path_sidra_limpo(self) -> str:
-        return f"{self.slug}_rs_limpo.csv"
+        return str(DIR_SIDRA / f"{self.slug}_rs_limpo.csv")
 
     @property
     def path_painel_anual(self) -> str:
-        return f"painel_{self.slug}_clima_rs.csv"
+        return str(DIR_PAINEL / f"painel_{self.slug}_clima_rs.csv")
 
     @property
     def path_painel_features(self) -> str:
-        return f"painel_{self.slug}_clima_features.csv"
+        return str(DIR_PAINEL / f"painel_{self.slug}_clima_features.csv")
 
     @property
     def path_preco_real(self) -> str:
@@ -171,15 +173,15 @@ class Cultura:
 
     @property
     def dir_eda(self) -> Path:
-        return Path("eda_output") / self.slug
+        return DIR_EDA / self.slug
 
     @property
     def dir_modelo(self) -> Path:
-        return Path("modelo_output") / self.slug
+        return DIR_MODELO / self.slug
 
     @property
     def dir_projecao(self) -> Path:
-        return Path("projecao_output") / self.slug
+        return DIR_PROJECAO / self.slug
 
 
 # ---------------------------------------------------------------------------

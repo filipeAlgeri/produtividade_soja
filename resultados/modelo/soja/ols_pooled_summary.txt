@@ -3,8 +3,8 @@
 Dep. Variable:       rendimento_kg_ha   R-squared:                       0.083
 Model:                            OLS   Adj. R-squared:                  0.082
 Method:                 Least Squares   F-statistic:                     149.5
-Date:                Thu, 03 Sep 2026   Prob (F-statistic):          1.43e-122
-Time:                        07:40:04   Log-Likelihood:                -53657.
+Date:                Fri, 11 Sep 2026   Prob (F-statistic):          1.43e-122
+Time:                        14:25:33   Log-Likelihood:                -53657.
 No. Observations:                6622   AIC:                         1.073e+05
 Df Residuals:                    6617   BIC:                         1.074e+05
 Df Model:                           4                                         

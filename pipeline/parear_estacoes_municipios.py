@@ -28,6 +28,7 @@ import pandas as pd
 import requests
 
 from culturas import adicionar_argumento_cultura, get_cultura
+from caminhos import DIR_CLIMA
 
 # ----------------------------------------------------------------------------
 # Configuração
@@ -36,8 +37,8 @@ from culturas import adicionar_argumento_cultura, get_cultura
 URL_MUNICIPIOS = "https://raw.githubusercontent.com/kelvins/municipios-brasileiros/main/csv/municipios.csv"
 CODIGO_UF_RS = 43
 
-PATH_CLIMA_MENSAL = "inmet_rs/inmet_rs_mensal.csv"  # saída do coleta_inmet_rs.py (compartilhado)
-PATH_PAREAMENTO = "pareamento_municipio_estacao.csv"  # tabela geográfica, compartilhada
+PATH_CLIMA_MENSAL = str(DIR_CLIMA / "inmet_rs_mensal.csv")  # saída do coleta_inmet_rs.py (compartilhado)
+PATH_PAREAMENTO = str(DIR_CLIMA / "pareamento_municipio_estacao.csv")  # tabela geográfica, compartilhada
 
 DIST_MAX_KM = 150  # aviso (não filtro) se a estação mais próxima estiver muito longe
 

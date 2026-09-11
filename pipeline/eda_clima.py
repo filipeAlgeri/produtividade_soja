@@ -29,15 +29,16 @@ import numpy as np
 import pandas as pd
 
 from culturas import RENOMEAR_SIDRA, adicionar_argumento_cultura, get_cultura
+from caminhos import DIR_CLIMA, DIR_EDA
 
-PATH_CLIMA_MENSAL = "inmet_rs/inmet_rs_mensal.csv"  # saída do coleta_inmet_rs.py (compartilhado)
+PATH_CLIMA_MENSAL = str(DIR_CLIMA / "inmet_rs_mensal.csv")  # saída do coleta_inmet_rs.py (compartilhado)
 
 # Período com painel de estações relativamente estável. Antes disso a série do
 # INMET tem pouquíssimas estações ativas (ver contagem por ano), o que enviesa
 # qualquer média mensal calculada sobre o arquivo inteiro.
 ANO_INICIO_CLIMATOLOGIA = 2012
 
-DIR_SAIDA = Path("eda_output")   # sobrescrito em __main__ com a subpasta da cultura
+DIR_SAIDA = DIR_EDA   # sobrescrito em __main__ com a subpasta da cultura
 NOME_CULTURA = "soja"            # idem
 
 
