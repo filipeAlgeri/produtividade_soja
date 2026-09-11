@@ -4,11 +4,15 @@
   "description": "Frontend estático de safra-clima-rs.com.br",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.3.0"
+  },
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "dados": "python3 build_dados.py"
+    "dados": "python3 build_dados.py",
+    "deploy:build": "python3 build_dados.py && astro build"
   },
   "dependencies": {
     "astro": "^7.3.2",

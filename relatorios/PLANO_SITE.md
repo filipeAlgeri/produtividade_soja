@@ -157,29 +157,37 @@ estação→ano→estado da climatologia mensal; números agora batem com a seca
 
 ---
 
-## 4. Hospedagem e CI/CD
+## 4. Hospedagem e CI/CD — ✅ preparado (Fase 3), pendente de execução manual
 
-**Recomendado: Cloudflare Pages.** Banda ilimitada, build a partir do repo
-GitHub, domínio `*.pages.dev` grátis, HTTPS automático, domínio próprio sem
-custo extra. **Alternativa: GitHub Pages** (mais simples se já está no GitHub;
-cota de 100 GB/mês é folgada para este porte).
+**Decisão final: Cloudflare Pages com integração Git**, não um
+`.github/workflows/deploy.yml` de deploy. O *build image* da própria
+Cloudflare já traz Python + Node, então ela mesma clona, roda
+`build_dados.py` + `astro build` e publica a cada push — zero segredo para
+guardar, zero workflow de deploy para manter, e preview automático de
+branch/PR de brinde. Um `.github/workflows/build-check.yml` **já commitado**
+cobre a única lacuna real (pegar build quebrado antes do merge, num PR) sem
+precisar de nenhum segredo nem publicar nada.
 
-**GitHub Actions** (`.github/workflows/deploy.yml`):
+Roteiro completo, passo a passo (conta Cloudflare, configurações exatas de
+build, domínio próprio, e um Plano B com GitHub Actions + Wrangler caso o
+*build image* da Cloudflare não tenha Python disponível):
+[`relatorios/DEPLOY_CLOUDFLARE.md`](DEPLOY_CLOUDFLARE.md).
 
-1. Dispara em `push` na `main`.
-2. `pip install` mínimo (pandas) → roda `site/build_dados.py` (os CSVs já estão
-   versionados; **não** roda o pipeline pesado).
-3. `npm ci && npm run build` no `site/`.
-4. Publica no Cloudflare Pages / GitHub Pages.
+Isso é trabalho que só você pode fazer (exige sua conta GitHub/Cloudflare) —
+o que ficou pronto do lado do código: `site/package.json` tem um script
+`deploy:build` (`build_dados.py && astro build`, a mesma sequência que o
+*build command* da Cloudflare usa) e `site/.nvmrc` fixa a versão do Node,
+detectada automaticamente pelo painel da Cloudflare.
 
-Custo de Actions: repositório **público** = minutos ilimitados; privado = 2000
-min/mês (este build leva ~1–2 min). Repositório **público** — decidido.
+Repositório **público** — decidido (Actions ilimitado, dados já são
+públicos).
 
-**Domínio.** `safra-clima-rs.com.br` já está registrado. No Cloudflare Pages,
-domínio próprio é gratuito: aponta o DNS do domínio para a Cloudflare (mudar os
-nameservers no registrador, ou manter o registrador e só criar os registros
-`CNAME`/`A` que o painel do Pages indica) e ativa HTTPS automático. Sem custo
-recorrente além do já pago pelo domínio.
+**Domínio.** `safra-clima-rs.com.br` já está registrado. Caminho recomendado
+no runbook: delegar o DNS do domínio para a Cloudflare (gratuito, o próprio
+painel mostra os 2 nameservers para trocar no registrador) — depois disso,
+adicionar o domínio como "Custom domain" no projeto Pages é automático
+(registro DNS certo + HTTPS emitidos sozinhos). Sem custo recorrente além do
+já pago pelo domínio.
 
 ### Analytics — de que regiões vêm os acessos
 
@@ -291,7 +299,7 @@ qualquer código de site.
 | **0. Reorganização** ✅ | Árvore nova, caminhos centralizados em `caminhos.py`, pipeline `--todas` passando | — | feito |
 | **1. Contrato de dados** ✅ | `site/build_dados.py` gera todos os JSON; `site/CONTRATO.md`; validação de tamanho (gzip) | Fase 0 | feito |
 | **2. Frontend MVP** ✅ (falta o deploy) | Astro + páginas culturas/clima/previsões/metodologia; gráficos ECharts; tabela municipal | Fase 1 | feito |
-| **3. CI/CD** | GitHub Action build+deploy no push; domínio safra-clima-rs.com.br; Umami; página "sobre" com disclaimer | Fase 2 | ~half day |
+| **3. CI/CD** ✅ preparado, ⏳ execução manual | Integração Git da Cloudflare Pages (runbook em `DEPLOY_CLOUDFLARE.md`) + `build-check.yml`; falta você rodar os passos de conta/domínio/Umami | Fase 2 | feito (código); ~30–60 min de você |
 | **4. v2** | Mapa coroplético (Leaflet + malha IBGE), comparador de culturas/municípios, permalinks com estado na URL, download por recorte | Fase 3 | ~3–5 dias |
 | **5. Atualização intra-ano** (opcional/futuro) | Coletor incremental de clima via API + modo "safra parcial" na projeção + cron semanal | Fase 3 | ver § 7 |
 

@@ -18,9 +18,12 @@ dados 100% públicos (IBGE/SIDRA e INMET), o pipeline cobre o ciclo completo
 — coleta → limpeza → cruzamento espacial → análise exploratória → regressão
 → projeção da safra futura (efeitos fixos + Monte Carlo, com backtesting).
 
-Em andamento: transformar isso num **site público** (dados históricos +
-previsões da safra corrente, estadual e municipal) — ver o plano em
-[`relatorios/PLANO_SITE.md`](relatorios/PLANO_SITE.md).
+Em andamento: transformar isso num **site público**
+([`site/`](site/), Astro + ECharts, consumindo o pipeline via
+[`site/build_dados.py`](site/build_dados.py) — dados históricos e previsões
+da safra corrente, estadual e municipal). Plano completo em
+[`relatorios/PLANO_SITE.md`](relatorios/PLANO_SITE.md); roteiro de deploy no
+Cloudflare Pages em [`relatorios/DEPLOY_CLOUDFLARE.md`](relatorios/DEPLOY_CLOUDFLARE.md).
 
 > **Relatório de consolidação** (a projeção, o que o backtest validou, o que não
 > funcionou): [`relatorios/RELATORIO.md`](relatorios/RELATORIO.md) · versão visual em

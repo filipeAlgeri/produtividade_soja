@@ -1,0 +1,38 @@
+name: Build check (site)
+
+# Só valida que o site builda (Python: build_dados.py + Node: astro build) --
+# não publica nada e não precisa de nenhum segredo. O deploy de verdade é
+# feito pela integração Git da Cloudflare Pages (ver relatorios/DEPLOY_CLOUDFLARE.md),
+# que builda de novo e publica a cada push em main; este workflow existe só
+# para pegar build quebrado ANTES do merge, num PR.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "pipeline/**"
+      - "dados/**"
+      - "resultados/**"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - run: npm ci
+        working-directory: site
+      - run: npm run deploy:build
+        working-directory: site
