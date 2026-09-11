@@ -1,0 +1,59 @@
+---
+import Base from "../layouts/Base.astro";
+
+const CULTURAS = [
+  { slug: "soja", nome: "Soja", relatorio: "RELATORIO.md" },
+  { slug: "milho", nome: "Milho", relatorio: "RELATORIO_milho.md" },
+  { slug: "trigo", nome: "Trigo", relatorio: "RELATORIO_trigo.md" },
+];
+const REPO = "https://github.com/filipeAlgeri/produtividade_soja/blob/main/relatorios";
+---
+<Base titulo="Previsões" descricao="Previsão de safra de soja, milho e trigo no Rio Grande do Sul, com faixa de incerteza e desempenho histórico do modelo (backtest).">
+  <div class="envolucro">
+    <div class="faixa-topo">
+      <h1>Previsões de safra</h1>
+      <p>
+        Projeção estatística (efeitos fixos por município + simulação de Monte
+        Carlo sobre cenários de clima), não uma medição. A faixa <strong>P10–P90</strong> é a incerteza declarada: 80% de chance do resultado real cair dentro dela,
+        segundo o modelo. O <em>backtest</em> mostra como o modelo teria acertado
+        em safras passadas.
+      </p>
+    </div>
+
+    {CULTURAS.map((c) => (
+      <section class="bloco">
+        <h2>{c.nome}</h2>
+        <p class="legenda">Rendimento observado (histórico) e projetado (P10–P50–P90) para os próximos anos.</p>
+        <div class="cartao"><div class="grafico" id={`grafico-previsao-${c.slug}`}></div></div>
+
+        <h3>Desempenho do modelo em safras passadas (backtest)</h3>
+        <p class="legenda">
+          RMSE e MAE: erro médio do modelo (kg/ha), quanto menor melhor. Viés:
+          erro sistemático (positivo = modelo tende a superestimar). Comparado
+          com dois baselines: persistência (repetir o ano anterior) e uma
+          tendência sem clima nenhum.
+        </p>
+        <div class="cartao"><div class="grafico pequeno" id={`grafico-backtest-${c.slug}`}></div></div>
+        <p class="legenda">
+          Leitura completa, com a evolução ano a ano: <a href={`${REPO}/${c.relatorio}`} target="_blank" rel="noopener">{c.relatorio}</a>.
+        </p>
+      </section>
+    ))}
+
+    <section class="bloco aviso">
+      As previsões partem de cenários de clima simulados a partir da série
+      histórica — não incorporam previsão meteorológica de curto prazo nem
+      informações da safra em andamento (manejo, pragas, cultivar). Ver <a href="/metodologia">limitações completas</a>.
+    </section>
+  </div>
+</Base>
+
+<script>
+  import { montarPrevisao } from "../lib/graficos/previsao.js";
+  import { montarBacktest } from "../lib/graficos/backtest.js";
+
+  for (const cultura of ["soja", "milho", "trigo"]) {
+    montarPrevisao(`grafico-previsao-${cultura}`, cultura);
+    montarBacktest(`grafico-backtest-${cultura}`, cultura);
+  }
+</script>

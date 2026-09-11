@@ -1,0 +1,114 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base titulo="Metodologia" descricao="Fontes de dados, como o modelo funciona, o que foi testado e descartado, e as limitações conhecidas.">
+  <div class="envolucro">
+    <div class="faixa-topo">
+      <h1>Metodologia</h1>
+      <p>De onde vêm os dados, o que o modelo faz — e o que ele não faz.</p>
+    </div>
+
+    <section class="bloco">
+      <h2>Fontes de dados</h2>
+      <div class="tabela-caixa">
+        <table class="tabela-dados">
+          <thead><tr><th>Fonte</th><th>O que fornece</th><th>Nível</th></tr></thead>
+          <tbody>
+            <tr><td>IBGE/SIDRA, tabela 1612 (PAM)</td><td>Área plantada/colhida, produção, rendimento, valor da produção</td><td>Município/ano</td></tr>
+            <tr><td>INMET, dados históricos</td><td>Precipitação e temperatura horárias por estação</td><td>Estação/hora</td></tr>
+            <tr><td>IBGE/SIDRA, tabela 1737</td><td>IPCA (deflator dos valores em reais)</td><td>Ano</td></tr>
+            <tr><td>NOAA/CPC</td><td>Índice ONI (El Niño/La Niña) — testado, hoje fora do modelo</td><td>Mês</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="legenda">100% públicas. Clima é atribuído a cada município pela estação meteorológica mais próxima (não há interpolação espacial).</p>
+    </section>
+
+    <section class="bloco">
+      <h2>Como a previsão é calculada</h2>
+      <p>
+        O rendimento é modelado em log (resposta multiplicativa ao clima), com
+        efeito fixo por município e tendência tecnológica ao longo dos anos.
+        Os anos futuros são projetados por <strong>simulação de Monte Carlo</strong>:
+        o clima de cada ano futuro é sorteado reamostrando anos históricos
+        completos (preserva a estrutura espacial e as correlações entre chuva e
+        temperatura de um ano real), o modelo roda em cada cenário, e o
+        resultado é agregado de município para estado, ponderado pela área
+        colhida projetada. A saída é uma <strong>distribuição</strong> (P10/P50/P90), não um número único.
+      </p>
+      <p>
+        Cada cultura usa sua própria janela fenológica de clima (a soja
+        responde a jan–fev; o milho, a dez–jan; o trigo, a set–out) e seu
+        próprio conjunto de variáveis, escolhido por <em>backtesting</em> walk-forward — nunca por ajuste no conjunto inteiro.
+      </p>
+    </section>
+
+    <section class="bloco">
+      <h2>Comparação entre culturas</h2>
+      <p class="legenda">R² <em>within</em> (fração da variação do rendimento explicada dentro de cada município) e ganho do modelo sobre o melhor baseline sem clima, no backtest.</p>
+      <div class="tabela-caixa">
+        <table class="tabela-dados" id="tabela-comparativo">
+          <thead>
+            <tr><th>Cultura</th><th>R² within</th><th>Resíduo típico</th><th>RMSE modelo (kg/ha)</th><th>Ganho vs. melhor baseline</th></tr>
+          </thead>
+          <tbody><tr><td colspan="5" class="carregando">Carregando…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="bloco">
+      <h2>O que foi testado e não entrou</h2>
+      <p>
+        Índice ONI, umidade de solo (NASA POWER/MERRA-2) e preço real da soja
+        foram todos testados como preditores adicionais no mesmo backtest e <strong>nenhum melhorou o modelo</strong> de forma consistente — ficam
+        disponíveis nos dados brutos do pipeline para quem quiser reexplorar,
+        mas fora do modelo padrão. Detalhe completo nos relatórios do <a href="https://github.com/filipeAlgeri/produtividade_soja" target="_blank" rel="noopener">repositório</a>.
+      </p>
+    </section>
+
+    <section class="bloco">
+      <h2>Limitações conhecidas</h2>
+      <ul>
+        <li>O clima é atribuído por proximidade geográfica da estação, não por interpolação espacial — aproximação razoável, mas não perfeita, sobretudo em municípios distantes de qualquer estação.</li>
+        <li>O modelo não inclui manejo (adubação, cultivar, irrigação), pragas ou tipo de solo — potencialmente relevantes e sem fonte pública no mesmo nível de granularidade.</li>
+        <li>As previsões partem de cenários de clima simulados a partir do histórico — não incorporam previsão meteorológica de curto prazo nem o andamento real da safra corrente.</li>
+        <li>Preço (implícito) só é mostrado a nível estadual: no nível municipal é ruidoso (poucas toneladas dividindo poucos mil reais).</li>
+      </ul>
+    </section>
+
+    <section class="bloco aviso">
+      <h2 style="margin-top:0;font-size:1.1rem">Aviso</h2>
+      <p style="margin:0">
+        Todos os dados de origem são públicos (IBGE/SIDRA e INMET). As previsões
+        de safra publicadas aqui são <strong>estimativas estatísticas</strong>,
+        com incerteza declarada (faixas P10–P90) — não são garantia de
+        resultado nem recomendação de decisão comercial, financeira ou de
+        política pública. Use por sua conta e risco.
+      </p>
+    </section>
+  </div>
+</Base>
+
+<script>
+  import { buscarJSON } from "../lib/dados.js";
+  import { fmtNum } from "../lib/formato.js";
+
+  async function montar() {
+    const corpo = document.querySelector("#tabela-comparativo tbody");
+    try {
+      const { comparativo_culturas: linhas } = await buscarJSON("/data/sintese.json");
+      corpo.innerHTML = linhas.map((l) => `
+        <tr>
+          <td>${l.cultura}</td>
+          <td>${fmtNum(l.R2_within, 2)}</td>
+          <td>${l.resid_rend}</td>
+          <td>${fmtNum(l.rmse_modelo, 0)}</td>
+          <td>${fmtNum(l.ganho_vs_melhor_baseline_pct ?? l["ganho_vs_melhor_baseline_%"], 1)}%</td>
+        </tr>`).join("");
+    } catch (erro) {
+      console.error(erro);
+      corpo.innerHTML = `<tr><td colspan="5">Não foi possível carregar esta tabela agora.</td></tr>`;
+    }
+  }
+  montar();
+</script>

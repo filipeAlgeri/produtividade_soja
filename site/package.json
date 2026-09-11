@@ -1,0 +1,17 @@
+{
+  "name": "safra-clima-rs-site",
+  "version": "1.0.0",
+  "description": "Frontend estático de safra-clima-rs.com.br",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "dados": "python3 build_dados.py"
+  },
+  "dependencies": {
+    "astro": "^7.3.2",
+    "echarts": "^6.1.0"
+  }
+}

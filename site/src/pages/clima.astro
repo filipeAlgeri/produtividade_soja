@@ -1,0 +1,38 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base titulo="Clima" descricao="Clima histórico do Rio Grande do Sul: climatologia mensal e série anual de precipitação e temperatura, dados do INMET.">
+  <div class="envolucro">
+    <div class="faixa-topo">
+      <h1>Clima no Rio Grande do Sul</h1>
+      <p>Dados de estações do INMET, agregados a nível estadual. O clima usado para
+      explicar a produtividade de cada cultura é medido em janelas fenológicas
+      específicas — ver a página de cada cultura e a <a href="/metodologia">metodologia</a>.</p>
+    </div>
+
+    <section class="bloco">
+      <h2>Climatologia mensal</h2>
+      <p class="legenda" id="grafico-climatologia-nota">Carregando período de referência…</p>
+      <div class="cartao"><div class="grafico" id="grafico-climatologia"></div></div>
+    </section>
+
+    <section class="bloco">
+      <h2>Série anual</h2>
+      <p class="legenda" id="grafico-clima-anual-nota">Precipitação total e temperatura média do estado, ano a ano.</p>
+      <div class="cartao"><div class="grafico" id="grafico-clima-anual"></div></div>
+      <p class="legenda">
+        Começa no mesmo ano que a climatologia acima, não em 2000: a rede de
+        estações do INMET no RS tinha só 1 estação ativa em 2000 e 5 até 2005 —
+        uma "média estadual" com tão poucas estações não é comparável aos anos
+        recentes (45 estações). A partir do ano de corte a rede é
+        razoavelmente estável.
+      </p>
+    </section>
+  </div>
+</Base>
+
+<script>
+  import { montarClimatologia, montarSerieAnualClima } from "../lib/graficos/climatologia.js";
+  montarClimatologia("grafico-climatologia");
+  montarSerieAnualClima("grafico-clima-anual", "grafico-clima-anual-nota");
+</script>

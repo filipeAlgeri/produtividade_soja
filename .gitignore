@@ -12,3 +12,4 @@ site/public/data/
 # Frontend (Fase 2)
 site/node_modules/
 site/dist/
+site/.astro/

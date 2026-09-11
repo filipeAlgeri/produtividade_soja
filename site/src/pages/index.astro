@@ -1,0 +1,69 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base titulo="Início">
+  <div class="envolucro">
+    <div class="faixa-topo">
+      <h1>Safra e clima no Rio Grande do Sul</h1>
+      <p>
+        Séries históricas (2000–2023) e previsões da safra corrente de soja, milho e
+        trigo, estadual e por município, cruzadas com dados de clima do INMET. Fontes
+        100% públicas — ver <a href="/metodologia">metodologia</a>.
+      </p>
+    </div>
+
+    <section class="bloco grade-culturas" id="cards-culturas" aria-label="Resumo por cultura">
+      <p class="carregando">Carregando previsões…</p>
+    </section>
+
+    <section class="bloco">
+      <h2>O que você encontra aqui</h2>
+      <div class="grade-duas-colunas">
+        <div class="cartao">
+          <h3 style="margin-top:0">Séries históricas</h3>
+          <p>Área plantada e colhida, produção, rendimento e valor da produção
+          (nominal e deflacionado), estadual e por um dos 497 municípios do RS,
+          2000–2023.</p>
+        </div>
+        <div class="cartao">
+          <h3 style="margin-top:0">Previsão de safra</h3>
+          <p>Projeção da safra corrente (rendimento, área e produção) com faixa de
+          incerteza P10–P90, e o desempenho do modelo em anos passados
+          (<em>backtest</em> walk-forward) para você avaliar a credibilidade da
+          previsão.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+</Base>
+
+<script>
+  import { buscarJSON } from "../lib/dados.js";
+  import { fmtInt, NOMES_CULTURA, CORES_CULTURA } from "../lib/formato.js";
+
+  const CULTURAS = ["soja", "milho", "trigo"];
+
+  async function montar() {
+    const container = document.getElementById("cards-culturas");
+    try {
+      const dados = await Promise.all(CULTURAS.map((c) => buscarJSON(`/data/previsoes/${c}.json`)));
+      container.innerHTML = CULTURAS.map((c, i) => {
+        const proximo = dados[i].estadual[0];
+        const cor = CORES_CULTURA[c];
+        return `
+          <a class="card-cultura" href="/culturas/${c}" style="--cor-linha:${cor}">
+            <p class="rotulo">Previsão ${proximo.ano}</p>
+            <h3>${NOMES_CULTURA[c]}</h3>
+            <p class="numero">${fmtInt(proximo.rend_ponderado_p50)} <small>kg/ha (P50)</small></p>
+            <p class="legenda" style="margin:0;color:var(--cor-texto-suave);font-size:0.85rem">
+              Faixa: ${fmtInt(proximo.rend_ponderado_p10)}–${fmtInt(proximo.rend_ponderado_p90)} kg/ha (P10–P90)
+            </p>
+          </a>`;
+      }).join("");
+    } catch (erro) {
+      console.error(erro);
+      container.innerHTML = `<p class="carregando">Não foi possível carregar as previsões agora.</p>`;
+    }
+  }
+  montar();
+</script>

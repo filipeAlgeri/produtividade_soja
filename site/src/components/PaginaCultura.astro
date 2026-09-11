@@ -1,0 +1,160 @@
+---
+interface Props {
+  slug: "soja" | "milho" | "trigo";
+}
+const { slug } = Astro.props;
+
+const INFO: Record<string, { nome: string; janela: string; risco: string; area: string }> = {
+  soja: {
+    nome: "Soja",
+    janela: "floração e enchimento de grãos (janeiro–fevereiro)",
+    risco: "seca e calor nessa janela — dias secos e dias com máxima acima de 34 °C entram no modelo.",
+    area: "em expansão contínua desde 2000, ocupando espaço do milho no verão.",
+  },
+  milho: {
+    nome: "Milho",
+    janela: "pendoamento e polinização (dezembro–janeiro)",
+    risco: "déficit hídrico no florescimento — limiar de estresse térmico um pouco mais baixo (32 °C) que a soja.",
+    area: "em declínio secular no estado, perdendo espaço para a soja.",
+  },
+  trigo: {
+    nome: "Trigo",
+    janela: "espigamento e floração (setembro–outubro)",
+    risco: "geada na floração e excesso de chuva na floração/colheita — risco invertido em relação às culturas de verão.",
+    area: "muito volátil ano a ano — decisão sensível ao preço da safra anterior.",
+  },
+};
+const info = INFO[slug];
+---
+
+<section class="bloco">
+  <div class="aviso">
+    Janela crítica de clima: <strong>{info.janela}</strong>. Principal risco climático: {info.risco} Área plantada: {info.area}
+  </div>
+</section>
+
+<section class="bloco grade-culturas" id="numeros-recentes" aria-label="Números do último ano disponível">
+  <div class="cartao"><p class="carregando">Carregando números recentes…</p></div>
+</section>
+
+<section class="bloco">
+  <h2>Série histórica estadual</h2>
+  <p class="legenda">Área colhida e rendimento médio, Rio Grande do Sul, 2000–2023.</p>
+  <div class="cartao"><div class="grafico" id="grafico-serie-estadual"></div></div>
+</section>
+
+<section class="bloco grade-duas-colunas">
+  <div>
+    <h2>Valor da produção</h2>
+    <p class="legenda">Nominal e deflacionado pelo IPCA (R$ do último ano da série).</p>
+    <div class="cartao"><div class="grafico pequeno" id="grafico-valor"></div></div>
+  </div>
+  <div>
+    <h2>Preço implícito</h2>
+    <p class="legenda">Valor da produção ÷ quantidade produzida — só nível estadual (é ruidoso por município).</p>
+    <div class="cartao"><div class="grafico pequeno" id="grafico-preco"></div></div>
+  </div>
+</section>
+
+<section class="bloco">
+  <h2>Por município</h2>
+  <div class="controles">
+    <label for="seletor-municipio">Município</label>
+    <select id="seletor-municipio"><option>Carregando…</option></select>
+  </div>
+  <div class="cartao"><div class="grafico" id="grafico-serie-municipal"></div></div>
+</section>
+
+<section class="bloco">
+  <h2>Todos os municípios</h2>
+  <p class="legenda">Ano mais recente disponível para cada município (varia conforme a cobertura do SIDRA).</p>
+  <div class="controles">
+    <label for="busca-municipio">Buscar</label>
+    <input type="search" id="busca-municipio" placeholder="nome do município…" />
+  </div>
+  <div class="tabela-caixa">
+    <table class="tabela-dados" id="tabela-municipios">
+      <thead>
+        <tr>
+          <th>Município</th>
+          <th>Último ano</th>
+          <th>Área colhida (ha)</th>
+          <th>Produção (t)</th>
+          <th>Rendimento (kg/ha)</th>
+          <th>Valor da produção</th>
+        </tr>
+      </thead>
+      <tbody><tr><td colspan="6" class="carregando">Carregando…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
+<script define:vars={{ slug }}>
+  window.__CULTURA__ = slug;
+</script>
+<script>
+  import { montarSerieEstadual, montarValorProducao, montarPreco } from "../lib/graficos/estadual.js";
+  import { montarSerieMunicipal, buscarSerieMunicipal } from "../lib/graficos/municipal.js";
+  import { montarTabelaMunicipios } from "../lib/tabela.js";
+  import { buscarJSON } from "../lib/dados.js";
+  import { fmtInt, fmtMilhoes, NOMES_CULTURA, CORES_CULTURA } from "../lib/formato.js";
+
+  const cultura = window.__CULTURA__;
+
+  montarSerieEstadual("grafico-serie-estadual", cultura);
+  montarValorProducao("grafico-valor", cultura);
+  montarPreco("grafico-preco", cultura);
+  montarTabelaMunicipios("tabela-municipios", "busca-municipio", cultura);
+
+  async function montarNumerosRecentes() {
+    const el = document.getElementById("numeros-recentes");
+    try {
+      const serie = await buscarJSON(`/data/estadual/${cultura}.json`);
+      const ultimo = serie[serie.length - 1];
+      const cor = CORES_CULTURA[cultura];
+      el.innerHTML = `
+        <div class="card-cultura" style="--cor-linha:${cor}">
+          <p class="rotulo">Área colhida (${ultimo.ano})</p>
+          <p class="numero">${fmtMilhoes(ultimo.area_colhida_ha)} <small>ha</small></p>
+        </div>
+        <div class="card-cultura" style="--cor-linha:${cor}">
+          <p class="rotulo">Produção (${ultimo.ano})</p>
+          <p class="numero">${fmtMilhoes(ultimo.producao_t)} <small>t</small></p>
+        </div>
+        <div class="card-cultura" style="--cor-linha:${cor}">
+          <p class="rotulo">Rendimento médio (${ultimo.ano})</p>
+          <p class="numero">${fmtInt(ultimo.rendimento_kg_ha)} <small>kg/ha</small></p>
+        </div>`;
+    } catch (erro) {
+      console.error(erro);
+      el.innerHTML = `<p class="carregando">Não foi possível carregar os números recentes.</p>`;
+    }
+  }
+  montarNumerosRecentes();
+
+  async function montarSeletorMunicipio() {
+    const seletor = document.getElementById("seletor-municipio");
+    try {
+      const [municipios, serie] = await Promise.all([
+        buscarJSON("/data/municipios.json"),
+        buscarSerieMunicipal(cultura),
+      ]);
+      // Só oferece municípios com pelo menos uma linha nesta cultura.
+      const comDado = new Set(serie.map((d) => d.codigo));
+      const disponiveis = municipios.filter((m) => comDado.has(m.codigo));
+
+      // Destaque inicial: o município com maior produção no ano mais recente.
+      const ultimoAno = Math.max(...serie.map((d) => d.ano));
+      const destaque = serie.filter((d) => d.ano === ultimoAno).sort((a, b) => (b.producao_t ?? 0) - (a.producao_t ?? 0))[0];
+
+      seletor.innerHTML = disponiveis.map((m) => `<option value="${m.codigo}">${m.nome}</option>`).join("");
+      seletor.value = String(destaque?.codigo ?? disponiveis[0]?.codigo ?? "");
+      seletor.addEventListener("change", () => montarSerieMunicipal("grafico-serie-municipal", cultura, seletor.value));
+      if (seletor.value) montarSerieMunicipal("grafico-serie-municipal", cultura, seletor.value);
+    } catch (erro) {
+      console.error(erro);
+      seletor.innerHTML = `<option>Erro ao carregar municípios</option>`;
+    }
+  }
+  montarSeletorMunicipio();
+</script>

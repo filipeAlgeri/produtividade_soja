@@ -1,0 +1,295 @@
+/* Paleta -- as mesmas cores de pipeline/sintese_multicultura.py (CORES), para
+   soja/milho/trigo ficarem consistentes entre os gráficos Python e o site. */
+:root {
+  --cor-fundo: #faf8f2;
+  --cor-superficie: #ffffff;
+  --cor-texto: #22291f;
+  --cor-texto-suave: #5d6a58;
+  --cor-borda: #e3ddcd;
+  --cor-primaria: #2c5530;
+  --cor-primaria-clara: #e8f0e6;
+  --cor-link: #1f5c8b;
+
+  --cor-soja: #2c7a3f;
+  --cor-milho: #e08e2a;
+  --cor-trigo: #4c72b0;
+
+  --raio: 10px;
+  --sombra: 0 1px 3px rgba(30, 30, 20, 0.08), 0 1px 2px rgba(30, 30, 20, 0.06);
+  --largura-maxima: 1080px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --cor-fundo: #14170f;
+    --cor-superficie: #1d2117;
+    --cor-texto: #eef0e6;
+    --cor-texto-suave: #a9b3a0;
+    --cor-borda: #333a2c;
+    --cor-primaria: #6fbf73;
+    --cor-primaria-clara: #232b1f;
+    --cor-link: #7db8e8;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html { color-scheme: light dark; }
+
+body {
+  margin: 0;
+  background: var(--cor-fundo);
+  color: var(--cor-texto);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.55;
+}
+
+a { color: var(--cor-link); }
+a:hover { text-decoration: none; }
+
+img, svg { max-width: 100%; }
+
+.envolucro {
+  max-width: var(--largura-maxima);
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+
+/* -------------------------------------------------------------- cabeçalho */
+
+.cabecalho {
+  border-bottom: 1px solid var(--cor-borda);
+  background: var(--cor-superficie);
+}
+
+.cabecalho .envolucro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 0.9rem;
+  padding-bottom: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.marca {
+  font-weight: 700;
+  font-size: 1.15rem;
+  color: var(--cor-texto);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.marca span { color: var(--cor-primaria); }
+
+.nav-principal {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  font-size: 0.95rem;
+}
+.nav-principal a {
+  color: var(--cor-texto-suave);
+  text-decoration: none;
+  padding: 0.25rem 0;
+  border-bottom: 2px solid transparent;
+}
+.nav-principal a:hover,
+.nav-principal a[aria-current="page"] {
+  color: var(--cor-texto);
+  border-bottom-color: var(--cor-primaria);
+}
+
+/* ------------------------------------------------------------------ hero */
+
+.faixa-topo {
+  padding: 2.25rem 0 1.5rem;
+}
+.faixa-topo h1 {
+  margin: 0 0 0.4rem;
+  font-size: 1.9rem;
+}
+.faixa-topo p {
+  margin: 0;
+  color: var(--cor-texto-suave);
+  max-width: 62ch;
+}
+
+main { padding-bottom: 3rem; }
+
+/* --------------------------------------------------------------- seções */
+
+section.bloco {
+  margin-top: 2rem;
+}
+section.bloco h2 {
+  font-size: 1.3rem;
+  margin-bottom: 0.75rem;
+}
+section.bloco h3 {
+  font-size: 1.05rem;
+  margin: 1.25rem 0 0.5rem;
+}
+section.bloco > p.legenda {
+  color: var(--cor-texto-suave);
+  font-size: 0.92rem;
+  margin-top: 0.4rem;
+}
+
+.cartao {
+  background: var(--cor-superficie);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  box-shadow: var(--sombra);
+  padding: 1.25rem;
+}
+
+/* --------------------------------------------------------- grid de cards */
+
+.grade-culturas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.card-cultura {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  background: var(--cor-superficie);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  box-shadow: var(--sombra);
+  padding: 1.25rem;
+  border-top: 4px solid var(--cor-linha, var(--cor-primaria));
+  transition: transform 0.12s ease;
+}
+.card-cultura:hover { transform: translateY(-2px); }
+.card-cultura h3 { margin: 0 0 0.35rem; font-size: 1.15rem; color: var(--cor-texto); }
+.card-cultura .rotulo { font-size: 0.8rem; color: var(--cor-texto-suave); text-transform: uppercase; letter-spacing: 0.03em; }
+.card-cultura .numero { font-size: 1.6rem; font-weight: 700; margin: 0.3rem 0; }
+.card-cultura .numero small { font-size: 0.95rem; font-weight: 400; color: var(--cor-texto-suave); }
+
+/* -------------------------------------------------------------- gráficos */
+
+.grafico {
+  width: 100%;
+  height: 360px;
+}
+.grafico.pequeno { height: 280px; }
+
+.carregando {
+  color: var(--cor-texto-suave);
+  font-size: 0.9rem;
+  padding: 2rem 0;
+  text-align: center;
+}
+
+/* -------------------------------------------------------- controles/form */
+
+.controles {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0.75rem 0 1rem;
+}
+.controles label {
+  font-size: 0.9rem;
+  color: var(--cor-texto-suave);
+}
+.controles select,
+.controles input[type="search"] {
+  font: inherit;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--cor-borda);
+  background: var(--cor-superficie);
+  color: var(--cor-texto);
+}
+
+button.botao {
+  font: inherit;
+  padding: 0.45rem 0.85rem;
+  border-radius: 6px;
+  border: 1px solid var(--cor-borda);
+  background: var(--cor-superficie);
+  color: var(--cor-texto);
+  cursor: pointer;
+}
+button.botao:hover { border-color: var(--cor-primaria); color: var(--cor-primaria); }
+
+/* -------------------------------------------------------------- tabelas */
+
+.tabela-caixa {
+  overflow-x: auto;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+}
+table.tabela-dados {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  min-width: 480px;
+}
+table.tabela-dados th, table.tabela-dados td {
+  padding: 0.5rem 0.7rem;
+  text-align: right;
+  border-bottom: 1px solid var(--cor-borda);
+  white-space: nowrap;
+}
+table.tabela-dados th:first-child, table.tabela-dados td:first-child {
+  text-align: left;
+}
+table.tabela-dados thead th {
+  background: var(--cor-primaria-clara);
+  cursor: pointer;
+  user-select: none;
+  position: sticky;
+  top: 0;
+}
+table.tabela-dados thead th.ordenado::after { content: " ▾"; }
+table.tabela-dados tbody tr:hover { background: var(--cor-primaria-clara); }
+
+/* ----------------------------------------------------------------- misc */
+
+.aviso {
+  background: var(--cor-primaria-clara);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  padding: 1rem 1.25rem;
+  font-size: 0.92rem;
+  color: var(--cor-texto-suave);
+}
+
+.legendas-culturas {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  color: var(--cor-texto-suave);
+  margin-top: 0.5rem;
+}
+.legendas-culturas span.ponto {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  margin-right: 0.3rem;
+}
+
+.rodape {
+  border-top: 1px solid var(--cor-borda);
+  margin-top: 3rem;
+  padding: 1.75rem 0;
+  color: var(--cor-texto-suave);
+  font-size: 0.85rem;
+}
+.rodape .envolucro { display: flex; flex-direction: column; gap: 0.5rem; }
+.rodape a { color: inherit; }
+
+.grade-duas-colunas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1.5rem;
+}

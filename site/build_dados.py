@@ -192,11 +192,6 @@ def montar_serie_municipal(cultura, ipca: pd.Series) -> pd.DataFrame:
 def montar_clima_estadual() -> dict:
     ANO_INICIO_CLIMATOLOGIA = 2012
 
-    anual = pd.read_csv(DIR_CLIMA / "inmet_rs_anual_estadual.csv")
-    col_precip = next(c for c in anual.columns if "PRECIPITA" in c.upper())
-    col_temp = next(c for c in anual.columns if "mean" in c.lower())
-    anual = anual.rename(columns={col_precip: "precip_total_mm", col_temp: "temp_media_c"}).round(1)
-
     mensal = pd.read_csv(DIR_CLIMA / "inmet_rs_mensal.csv")
     col_precip_m = next(c for c in mensal.columns if "PRECIPITA" in c.upper())
     col_temp_m = next(c for c in mensal.columns if "mean" in c.lower())
@@ -205,14 +200,25 @@ def montar_clima_estadual() -> dict:
     mensal["mes"] = mensal["ano_mes"].str[5:7].astype(int)
     mensal = mensal[mensal["ano"] >= ANO_INICIO_CLIMATOLOGIA]
 
-    # Promedia primeiro por estação-mês, depois entre estações (nenhuma
-    # estação com série mais longa pesa mais que outra).
+    # NÃO usar inmet_rs_anual_estadual.csv aqui: aquele arquivo SOMA a chuva de
+    # todas as estações do ano (cresce de ~400mm em 2000, com 1 estação, a
+    # ~86.000mm em 2023, com 45 -- é um artefato do número de estações, não
+    # clima). Em vez disso, promediamos por estação-mês -> estação-ano ->
+    # estado, igual à climatologia mensal logo abaixo, e com o mesmo corte de
+    # ano (painel de estações mais estável a partir daqui).
     por_estacao_mes = mensal.groupby(["codigo_estacao", "mes"])[["precip_mm", "temp_media_c"]].mean()
     climatologia = por_estacao_mes.groupby("mes").agg(
         precip_mm_p10=("precip_mm", lambda s: s.quantile(0.10)),
         precip_mm_mediana=("precip_mm", "median"),
         precip_mm_p90=("precip_mm", lambda s: s.quantile(0.90)),
         temp_media_c=("temp_media_c", "mean"),
+    ).round(1).reset_index()
+
+    por_estacao_ano = mensal.groupby(["codigo_estacao", "ano"]).agg(
+        precip_total_mm=("precip_mm", "sum"), temp_media_c=("temp_media_c", "mean"),
+    )
+    anual = por_estacao_ano.groupby("ano").agg(
+        precip_total_mm=("precip_total_mm", "mean"), temp_media_c=("temp_media_c", "mean"),
     ).round(1).reset_index()
 
     return {

@@ -1,0 +1,84 @@
+// Tabela municipal pesquisável/ordenável (site/CONTRATO.md: serie/<cultura>.json
+// + municipios.json). Sem framework -- ~450 linhas não precisa de virtualização.
+import { buscarJSON } from "./dados.js";
+import { fmtInt, fmtNum, fmtMoeda } from "./formato.js";
+
+const COLUNAS = [
+  { campo: "nome", rotulo: "Município", fmt: (v) => v },
+  { campo: "ano", rotulo: "Último ano", fmt: fmtInt },
+  { campo: "area_colhida_ha", rotulo: "Área colhida (ha)", fmt: fmtInt },
+  { campo: "producao_t", rotulo: "Produção (t)", fmt: fmtInt },
+  { campo: "rendimento_kg_ha", rotulo: "Rendimento (kg/ha)", fmt: (v) => fmtNum(v, 0) },
+  { campo: "valor_producao_nominal_mil_rs", rotulo: "Valor da produção", fmt: (v) => (v == null ? "—" : fmtMoeda(v * 1000)) },
+];
+
+function normalizar(txt) {
+  // NFD separa "á" em "a" + acento combinante (faixa Unicode U+0300-U+036F);
+  // removemos o acento para a busca ignorar acentuação ("acu" encontra "Açu-Guaçu").
+  return txt.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/** Para cada município, pega a linha do ano mais recente com dado (municípios
+ *  entraram na base SIDRA em anos diferentes, então "mais recente" varia). */
+function linhasMaisRecentes(serie, municipios) {
+  const nomePorCodigo = new Map(municipios.map((m) => [m.codigo, m.nome]));
+  const porCodigo = new Map();
+  for (const linha of serie) {
+    const atual = porCodigo.get(linha.codigo);
+    if (!atual || linha.ano > atual.ano) porCodigo.set(linha.codigo, linha);
+  }
+  return [...porCodigo.values()]
+    .map((linha) => ({ ...linha, nome: nomePorCodigo.get(linha.codigo) ?? `#${linha.codigo}` }))
+    .filter((linha) => linha.nome);
+}
+
+export async function montarTabelaMunicipios(idTabela, idBusca, cultura) {
+  const tabela = document.getElementById(idTabela);
+  const corpo = tabela.querySelector("tbody");
+  const cabecalhos = tabela.querySelectorAll("thead th");
+  const campoBusca = document.getElementById(idBusca);
+
+  let linhas = [];
+  let ordemCampo = "nome";
+  let ordemAsc = true;
+
+  function desenhar() {
+    const termo = normalizar(campoBusca.value || "");
+    const filtradas = linhas.filter((l) => normalizar(l.nome).includes(termo));
+    filtradas.sort((a, b) => {
+      const va = a[ordemCampo], vb = b[ordemCampo];
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      const cmp = typeof va === "string" ? va.localeCompare(vb, "pt-BR") : va - vb;
+      return ordemAsc ? cmp : -cmp;
+    });
+    corpo.innerHTML = filtradas.map((l) => `<tr>${COLUNAS.map((c) => `<td>${c.fmt(l[c.campo])}</td>`).join("")}</tr>`).join("")
+      || `<tr><td colspan="${COLUNAS.length}" style="text-align:center;color:var(--cor-texto-suave)">Nenhum município encontrado.</td></tr>`;
+  }
+
+  cabecalhos.forEach((th, i) => {
+    th.addEventListener("click", () => {
+      const campo = COLUNAS[i].campo;
+      ordemAsc = ordemCampo === campo ? !ordemAsc : true;
+      ordemCampo = campo;
+      cabecalhos.forEach((h) => h.classList.remove("ordenado"));
+      th.classList.add("ordenado");
+      desenhar();
+    });
+  });
+  campoBusca.addEventListener("input", desenhar);
+
+  try {
+    const [serie, municipios] = await Promise.all([
+      buscarJSON(`/data/serie/${cultura}.json`),
+      buscarJSON("/data/municipios.json"),
+    ]);
+    linhas = linhasMaisRecentes(serie, municipios);
+    desenhar();
+  } catch (erro) {
+    console.error(erro);
+    corpo.innerHTML = `<tr><td colspan="${COLUNAS.length}">Não foi possível carregar a tabela agora.</td></tr>`;
+  }
+}
+
+export { COLUNAS };

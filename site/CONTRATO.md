@@ -96,11 +96,21 @@ diretamente entre culturas sem saber a janela.
 
 ```json
 {
-  "serie_anual": [{"ano": 2000, "precip_total_mm": ..., "temp_media_c": ...}, ...],
+  "serie_anual": [{"ano": 2012, "precip_total_mm": ..., "temp_media_c": ...}, ...],
   "climatologia_mensal": [{"mes": 1, "precip_mm_p10": ..., "precip_mm_mediana": ..., "precip_mm_p90": ..., "temp_media_c": ...}, ...],
   "ano_inicio_climatologia": 2012
 }
 ```
+
+`serie_anual` e `climatologia_mensal` são **as duas** calculadas em
+`build_dados.py` a partir de `dados/clima/inmet_rs_mensal.csv` — nenhuma usa
+`inmet_rs_anual_estadual.csv`. Esse arquivo soma a chuva de todas as estações
+do ano (~400 mm em 2000, com 1 estação ativa, a ~86.000 mm em 2023, com 45) —
+um artefato do crescimento da rede, não clima; foi descartado como fonte.
+Em vez disso, promediamos por estação → estação-ano → estado (mesma lógica
+para as duas séries), e as duas usam o mesmo corte `ano_inicio_climatologia`:
+a rede do INMET no RS tinha só 1–5 estações ativas até 2005, insuficiente
+para uma "média estadual" comparável aos anos recentes.
 
 `climatologia_mensal` usa só anos ≥ `ano_inicio_climatologia` (painel de
 estações do INMET mais estável) e promedia primeiro por estação-mês, depois
