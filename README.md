@@ -112,7 +112,7 @@ em dois níveis por estação:
 - Ajuste `ANO_INICIO`/`ANO_FIM` no topo do script, ou passe
   `--ano-inicio`/`--ano-fim`.
 - **Atenção:** o ZIP de cada ano tem ~100MB (dados do Brasil inteiro);
-  a série 2000–2023 são ~2,4GB de download. Teste primeiro com 1–2 anos.
+  a série 2000–2024 são ~2,5GB de download. Teste primeiro com 1–2 anos.
 - Os ZIPs baixados ficam em `inmet_rs/zips/` (no `.gitignore`); rodar de
   novo reaproveita o que já está lá. Pode apagar essa pasta depois.
 - Também gera um resumo estadual simples (`inmet_rs_anual_estadual.csv`),
@@ -184,9 +184,12 @@ Salva os resumos dos modelos em `.txt` e os gráficos de diagnóstico em
 
 O painel base agrega o clima para o **ano civil**, o que perde justamente o que
 mais importa para a soja: o *momento* da chuva. Na série do RS, 2021 teve a
-**menor** chuva anual e o **maior** rendimento; 2023 teve a **maior** chuva e um
-rendimento fraco — porque o que pesa é chuva em jan–fev (floração + enchimento
-de grão), não o total do ano.
+**menor** chuva anual e o **segundo maior** rendimento da série; 2023 teve a
+**maior** chuva anual até então e um rendimento fraco. 2024 bateu esse recorde
+de chuva (superando 2023) mas, ao contrário de 2023, teve rendimento bem acima
+da média — porque o que pesa é chuva em jan–fev (floração + enchimento de
+grão), não o total do ano: em 2023 essa janela teve um déficit de ~100 mm
+frente à média histórica da estação; em 2024, um excedente de ~26 mm.
 
 Este script reconstrói o painel usando **janelas fenológicas**. A safra
 reportada pelo SIDRA no ano Y (RS) corresponde a: semeadura out–nov (Y-1),
@@ -223,16 +226,16 @@ como mês normal no total mensal, mas não na contagem diária.
 experimentação):
 
 - **ONI** — como preditor de rendimento piorou o viés do backtest
-  (+77 → +109 kg/ha); como condicionante do Monte Carlo (reamostrar anos com
+  (+117 → +151 kg/ha); como condicionante do Monte Carlo (reamostrar anos com
   ENSO parecido ao da safra-alvo) não mudou o erro (MAE ≈ 35 %). ONI e chuva de
   verão no RS têm teleconexão fraca — a seca de 2019/20 foi sob El Niño.
-- **Umidade do solo (NASA POWER)** — RMSE/MAE inalterados (612 / 481), viés
-  praticamente igual (+77 → +75). Produto do MERRA-2 (~0,5°), alimentado pela
+- **Umidade do solo (NASA POWER)** — RMSE/MAE inalterados (648 / 510), viés
+  praticamente igual (+117 → +116). Produto do MERRA-2 (~0,5°), alimentado pela
   mesma precipitação que o `deficit_hidrico_ciclo_mm` já resume.
 - **Preço real da soja** — num modelo de área de resposta de oferta (Nerlov), a
-  elasticidade da área ao preço é ~0,05 (município) / ~0 (estado), e o modelo
-  com preço perde do modelo de tendência no backtest (MAPE 11 % → 20 %). A área
-  do RS é expansão estrutural de longo prazo, não reage ao preço de um ano.
+  elasticidade da área ao preço é ~0,02 (curto prazo) / ~0,08 (longo prazo), e
+  o modelo com preço perde do modelo de tendência no backtest (MAPE 13 % → 20 %).
+  A área do RS é expansão estrutural de longo prazo, não reage ao preço de um ano.
 
 Depois de janelas mensais, índices diários, déficit não-linear, alvo em log,
 ONI, umidade de solo e preço, **o modelo parece no teto do que os dados públicos
@@ -273,8 +276,9 @@ A **não-linearidade** vem de duas escolhas, ambas validadas em backtest:
 
 Testados e **descartados** (não melhoraram o backtest): spline / potência no
 déficit, regressão pela mediana (LAD), e *gradient boosting* nos resíduos — este
-último piorou muito (RMSE 620 → 775), porque árvores não extrapolam para secas
-mais severas que as vistas no treino, que é exatamente onde está o valor.
+último piorou muito o RMSE frente ao modelo com déficit hídrico (hoje 654),
+porque árvores não extrapolam para secas mais severas que as vistas no treino,
+que é exatamente onde está o valor.
 
 O conjunto de preditores é escolhido automaticamente, na ordem: (1) déficit
 hídrico não-linear + contagens de dias secos/de calor em dez–fev, se
@@ -292,9 +296,9 @@ simples de média dos últimos 3 anos.
 Um **modelo Nerlove de resposta de oferta ao preço** (`ModeloAreaNerlov`,
 `--area-nerlov`) está disponível para culturas com `testar_preco=True` (trigo).
 Perde da tendência amortecida no backtest tanto para a soja (elasticidade ~0)
-quanto para o trigo (elasticidade real de ~0,55, mas MAPE 51 % vs 40 % e viés
-+17 %). No trigo, ainda assim, capta a virada de preço de 2023 melhor que a
-tendência para a safra corrente — ver [`relatorios/RELATORIO_trigo.md`](relatorios/RELATORIO_trigo.md) § 4.
+quanto para o trigo (elasticidade real de ~0,52, mas MAPE 49,5 % vs 40,3 % e
+viés +12,7 %). No trigo, ainda assim, capta a virada de preço de 2023 melhor
+que a tendência para a safra corrente — ver [`relatorios/RELATORIO_trigo.md`](relatorios/RELATORIO_trigo.md) § 4.
 
 Inclui **backtesting walk-forward** de tudo: treina até o ano T, prevê T com o
 clima *observado* de T (isola a qualidade do modelo da qualidade do cenário de
@@ -303,7 +307,7 @@ e com o alvo alternativo (log vs nível), e a área com a premissa de média-3-a
 
 ```bash
 python projecao_clima.py                       # projeta os 3 anos seguintes
-python projecao_clima.py --anos 2024 2025      # anos específicos
+python projecao_clima.py --anos 2025 2026      # anos específicos
 python projecao_clima.py --n-sim 5000          # mais simulações
 python projecao_clima.py --nivel               # modelo aditivo em kg/ha
 python projecao_clima.py --area-fixa           # área = média dos últimos 3 anos
@@ -316,25 +320,25 @@ Saídas em `projecao_output/<cultura>/`: `projecao_municipio.csv`, `projecao_est
 gráficos `01_projecao_estadual.png` (rendimento, área e produção) e
 `02_backtest_estadual.png`.
 
-**Resultado (backtest walk-forward 2016–2023, erro no rendimento municipal):**
+**Resultado (backtest walk-forward 2017–2024, erro no rendimento municipal):**
 
 | Modelo de rendimento | RMSE (kg/ha) | MAE (kg/ha) | viés (kg/ha) | erro estadual 2021/22 |
 |---|---|---|---|---|
-| persistência (ano anterior) | 933 | 769 | +136 | +130 % |
-| só-tendência (sem clima) | 900 | 761 | +442 | +108 % |
-| clima anual agregado (MVP), aditivo | 898 | 768 | — | +112 % |
-| janelas fenológicas mensais, aditivo | 736 | 604 | — | — |
-| contagens de dias diárias, aditivo | 692 | 567 | +262 | +74 % |
-| + déficit hídrico não-linear, aditivo | 620 | 497 | +173 | +40 % |
-| **+ alvo em log-rendimento (multiplicativo)** | **612** | **481** | **+77** | **+19 %** |
+| persistência (ano anterior) | 1041 | 868 | +41 | +130 % |
+| só-tendência (sem clima) | 923 | 789 | +404 | +108 % |
+| clima anual agregado (MVP), aditivo | 998 | 859 | +402 | +125 % |
+| janelas fenológicas mensais, aditivo | 797 | 648 | +242 | +58 % |
+| contagens de dias diárias, aditivo | 735 | 591 | +229 | +47 % |
+| + déficit hídrico não-linear, aditivo | 654 | 525 | +210 | +38 % |
+| **+ alvo em log-rendimento (multiplicativo)** | **648** | **510** | **+117** | **+17 %** |
 
 Cada passo é uma melhoria mensurável fora da amostra. Os dois últimos são as
 melhorias de não-linearidade: o **déficit hídrico rectificado** (só a falta de
-chuva penaliza) cortou o erro da pior safra (2021/22) de +112 % → +40 %; passar
+chuva penaliza) cortou o erro da pior safra (2021/22) de +47 % → +38 %; passar
 o alvo para **log-rendimento** (resposta multiplicativa) cortou o viés
-sistemático quase pela metade (+173 → +77 kg/ha) e a pior safra para +19 %.
+sistemático quase pela metade (+210 → +117 kg/ha) e a pior safra para +17 %.
 
-R² *within* (no log-rendimento): 0,59. Resíduo típico ~±24 %.
+R² *within* (no log-rendimento): 0,56. Resíduo típico ~±25 %.
 
 O que ainda resiste: a seca de 2019/20 (erro estadual ~+35 %). Nenhuma forma
 funcional testada (spline, potência, LAD, *gradient boosting*) elimina isso — é
@@ -345,8 +349,8 @@ seca), não de modelo.
 
 | Método | MAPE municipal | viés estadual |
 |---|---|---|
-| média dos últimos 3 anos | 15,3 % | **−6,1 %** (subestima a cada ano) |
-| **tendência log-linear amortecida** | **11,2 %** | **+0,1 %** |
+| média dos últimos 3 anos | 16,5 % | **−5,3 %** (subestima a cada ano) |
+| **tendência log-linear amortecida** | **13,4 %** | **+0,6 %** |
 
 A premissa simples subestima a área de forma sistemática (a área plantada no RS
 cresce ~3 %/ano); a tendência amortecida elimina esse viés — o que mais importa
@@ -455,7 +459,7 @@ python eda_clima.py --cultura soja
 
 A lista de candidatos "fáceis" acabou: ONI, umidade de solo (MERRA-2), preço e
 previsão sazonal (via ENSO) foram todos testados no mesmo backtest e **nenhum
-melhorou o modelo** (RMSE 612, viés +77 kg/ha; ver `relatorios/RELATORIO.md` § 4).
+melhorou o modelo** (RMSE 648, viés +117 kg/ha; ver `relatorios/RELATORIO.md` § 4).
 O que sobra exige dado pesado ou pago:
 
 - **ERA5-Land** (~9 km, Copernicus CDS, requer cadastro + NetCDF) — umidade de

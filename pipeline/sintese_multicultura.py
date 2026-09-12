@@ -5,9 +5,9 @@ Síntese multicultura (Fase 3)
 Consolida os três pipelines (soja, milho, trigo) numa comparação única:
 
   1. Tabela cultura x driver de clima x coeficiente + desempenho no backtest.
-  2. Projeção estadual 2024-2026 das três culturas lado a lado.
+  2. Projeção estadual dos 3 anos seguintes das três culturas lado a lado.
   3. Competição por área:
-     - evolução da área colhida estadual das três culturas (2000-2023);
+     - evolução da área colhida estadual das três culturas (2000-hoje);
      - participação do milho na área de grãos de verão (soja + milho);
      - intensidade de "trigo sobre soja" (área trigo Y / área soja Y) -- proxy
        de dupla safra de inverno;
@@ -37,18 +37,18 @@ CORES = {"soja": "#2c7a3f", "milho": "#e08e2a", "trigo": "#4c72b0"}
 # projecao_clima.py / RELATORIO_*.md). soja e milho em log-rendimento; trigo em
 # nível (kg/ha). Mantidos aqui como tabela de referência para a síntese.
 COEFS = {
-    "soja": {"alvo": "log", "r2_within": 0.59, "resid": "±24%",
-             "coef": {"deficit_hidrico_ciclo_mm": -0.00081, "deficit_x_calor": -0.00339,
-                      "dias_secos_decfev_d": -0.01060, "dias_calor_decfev_d": -0.01801,
-                      "tendencia_ano": +0.0224}},
-    "milho": {"alvo": "log", "r2_within": 0.31, "resid": "±36%",
-              "coef": {"deficit_hidrico_ciclo_mm": -0.00096, "deficit_x_calor": +0.00050,
-                       "dias_secos_decfev_d": -0.01009, "dias_calor_decfev_d": -0.01989,
-                       "tendencia_ano": +0.0427}},
-    "trigo": {"alvo": "nível (kg/ha)", "r2_within": 0.33, "resid": "±25%",
-              "coef": {"dias_geada_critico_d": -50.0, "precip_critico_mm": -1.53,
-                       "precip_colheita_mm": -0.94, "temp_max_critico_c": -130.9,
-                       "tendencia_ano": +30.1}},
+    "soja": {"alvo": "log", "r2_within": 0.56, "resid": "±25%",
+             "coef": {"deficit_hidrico_ciclo_mm": -0.00069, "deficit_x_calor": -0.00355,
+                      "dias_secos_decfev_d": -0.00964, "dias_calor_decfev_d": -0.01686,
+                      "tendencia_ano": +0.0180}},
+    "milho": {"alvo": "log", "r2_within": 0.25, "resid": "±37%",
+              "coef": {"deficit_hidrico_ciclo_mm": -0.00072, "deficit_x_calor": +0.00021,
+                       "dias_secos_decfev_d": -0.00646, "dias_calor_decfev_d": -0.01763,
+                       "tendencia_ano": +0.0298}},
+    "trigo": {"alvo": "nível (kg/ha)", "r2_within": 0.32, "resid": "±25%",
+              "coef": {"dias_geada_critico_d": -65.4, "precip_critico_mm": -1.55,
+                       "precip_colheita_mm": -0.92, "temp_max_critico_c": -126.4,
+                       "tendencia_ano": +32.1}},
 }
 
 
