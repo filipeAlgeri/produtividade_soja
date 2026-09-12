@@ -1,19 +1,19 @@
                           PanelOLS Estimation Summary                           
 ================================================================================
-Dep. Variable:       rendimento_kg_ha   R-squared:                        0.2059
-Estimator:                   PanelOLS   R-squared (Between):             -11.700
-No. Observations:                5614   R-squared (Within):               0.2059
-Date:                Fri, Sep 11 2026   R-squared (Overall):             -10.631
-Time:                        14:27:13   Log-likelihood                -4.442e+04
+Dep. Variable:       rendimento_kg_ha   R-squared:                        0.1502
+Estimator:                   PanelOLS   R-squared (Between):             -7.5774
+No. Observations:                5988   R-squared (Within):               0.1502
+Date:                Sat, Sep 12 2026   R-squared (Overall):             -6.8971
+Time:                        19:57:46   Log-likelihood                -4.752e+04
 Cov. Estimator:             Clustered                                           
-                                        F-statistic:                      450.41
-Entities:                         399   P-value                           0.0000
-Avg Obs:                       14.070   Distribution:                  F(3,5212)
+                                        F-statistic:                      329.11
+Entities:                         401   P-value                           0.0000
+Avg Obs:                       14.933   Distribution:                  F(3,5584)
 Min Obs:                       1.0000                                           
-Max Obs:                       23.000   F-statistic (robust):             492.11
+Max Obs:                       24.000   F-statistic (robust):             456.82
                                         P-value                           0.0000
-Time periods:                      23   Distribution:                  F(3,5212)
-Avg Obs:                       244.09                                           
+Time periods:                      24   Distribution:                  F(3,5584)
+Avg Obs:                       249.50                                           
 Min Obs:                       33.000                                           
 Max Obs:                       384.00                                           
                                                                                 
@@ -21,13 +21,13 @@ Max Obs:                       384.00
 ===================================================================================
                  Parameter  Std. Err.     T-stat    P-value    Lower CI    Upper CI
 -----------------------------------------------------------------------------------
-precip_total_mm    -0.4382     0.0191    -22.910     0.0000     -0.4757     -0.4007
-temp_media_c       -286.71     9.9715    -28.753     0.0000     -306.26     -267.16
-meses_com_geada     179.65     13.183     13.627     0.0000      153.80      205.49
+precip_total_mm    -0.3011     0.0171    -17.632     0.0000     -0.3345     -0.2676
+temp_media_c       -222.72     9.1337    -24.385     0.0000     -240.63     -204.82
+meses_com_geada     199.81     12.750     15.672     0.0000      174.82      224.81
 ===================================================================================
 
-F-test for Poolability: 3.1725
+F-test for Poolability: 2.8605
 P-value: 0.0000
-Distribution: F(398,5212)
+Distribution: F(400,5584)
 
 Included effects: Entity

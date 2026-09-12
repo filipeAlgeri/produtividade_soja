@@ -15,16 +15,16 @@ Reproduzir esta síntese: `python sintese_multicultura.py` (saídas em
 
 ---
 
-## 1. As três projeções (safra 2024, mediana Monte Carlo)
+## 1. As três projeções (safra 2025, mediana Monte Carlo)
 
 | Cultura | Rendimento | Área colhida | Produção (P50) | P10–P90 |
 |---|---|---|---|---|
-| **Soja** | 3.300 kg/ha | 6,78 Mha | **22,4 Mt** | 13,5 – 24,2 Mt |
-| **Milho** | 7.913 kg/ha | 0,83 Mha | **6,5 Mt** | 4,6 – 7,8 Mt |
-| **Trigo** | 2.714 kg/ha | 1,67 Mha | **4,5 Mt** | 3,9 – 5,3 Mt |
+| **Soja** | 3.222 kg/ha | 6,66 Mha | **21,4 Mt** | 13,0 – 23,0 Mt |
+| **Milho** | 7.344 kg/ha | 0,82 Mha | **6,0 Mt** | 4,3 – 6,9 Mt |
+| **Trigo** | 2.772 kg/ha | 1,49 Mha | **4,1 Mt** | 3,6 – 4,7 Mt |
 
 Rendimento na premissa de clima próximo do normal; a faixa vem de reamostrar
-anos de clima históricos. As três séries 2024–2026 estão em
+anos de clima históricos. As três séries 2025–2027 estão em
 `projecao_output/<cultura>/projecao_estadual.csv`.
 
 ---
@@ -33,27 +33,28 @@ anos de clima históricos. As três séries 2024–2026 estão em
 
 | Cultura | Alvo | R² *within* | Resíduo | RMSE modelo | RMSE só-tend. | RMSE persist. | Ganho vs. melhor baseline | Área: MAPE (tendência) |
 |---|---|---|---|---|---|---|---|---|
-| Soja | log | **0,59** | ±24 % | **612** | 900 | 933 | **−32 %** | 11 % |
-| Milho | log | 0,31 | ±36 % | 2.034 | 2.426 | 2.116 | −4 % | 26 % |
-| Trigo | nível (kg/ha) | 0,33 | ±25 % | 753 | 885 | 1.163 | −15 % | 40 % |
+| Soja | log | **0,56** | ±25 % | **648** | 923 | 1.041 | **−30 %** | 13 % |
+| Milho | log | 0,25 | ±37 % | 2.236 | 2.433 | 2.233 | ≈0 % | 26 % |
+| Trigo | nível (kg/ha) | 0,32 | ±25 % | 695 | 790 | 1.089 | −12 % | 40 % |
 
 Leitura:
 
-- **Soja é o caso mais fácil** — o clima explica 59 % da variação intra-município
-  do log-rendimento e corta o erro em 32 % sobre o melhor baseline ingênuo.
+- **Soja é o caso mais fácil** — o clima explica 56 % da variação intra-município
+  do log-rendimento e corta o erro em 30 % sobre o melhor baseline ingênuo.
 - **Trigo é onde o clima mais *precisa* entrar** — a persistência é péssima (RMSE
-  1.163: o rendimento oscila demais de ano para ano), então o modelo climático
-  adiciona muito valor mesmo com R² *within* de só 0,33.
-- **Milho é o mais difícil** — o clima mal supera a persistência (−4 %). A
-  variância de rendimento do milho gaúcho é grande e em boa parte não climática
-  (manejo, cultivar, irrigação, escala). Resíduo ±36 %.
-- **Projeção de área**: fácil para a soja (MAPE 11 %, expansão estrutural
+  1.089: o rendimento oscila demais de ano para ano), então o modelo climático
+  adiciona muito valor mesmo com R² *within* de só 0,32.
+- **Milho é o mais difícil** — o clima não supera a persistência (RMSE 2.236 vs
+  2.233 — praticamente empate). A variância de rendimento do milho gaúcho é
+  grande e em boa parte não climática (manejo, cultivar, irrigação, escala).
+  Resíduo ±37 %.
+- **Projeção de área**: fácil para a soja (MAPE 13 %, expansão estrutural
   previsível), difícil para milho e trigo (26 % e 40 %) — área volátil no nível
   municipal.
 
 O alvo do modelo (log vs. nível) foi decidido por backtest, cultura a cultura:
-**log** vence na soja (resposta multiplicativa à seca), **nível** vence no trigo
-(viés −2 vs. −134 kg/ha); no milho é quase empate, log mantido.
+**log** vence na soja (resposta multiplicativa à seca), **nível** vence no trigo;
+no milho é quase empate, log mantido.
 
 ---
 
@@ -64,15 +65,15 @@ log-rendimento; trigo em kg/ha.
 
 | Driver | Soja | Milho | Trigo |
 |---|---|---|---|
-| Déficit hídrico do ciclo (mm abaixo do normal) | −0,0008 | −0,0010 | — |
-| Déficit × dias de calor | −0,0034 | +0,0005 | — |
-| Dias secos na janela ampla | −0,0106 | −0,0101 | — |
-| Dias de calor na janela ampla | −0,0180 | −0,0199 | — |
-| **Dias de geada na floração** | — | — | **−50 kg/ha/dia** |
-| **Chuva na floração (mm)** | — | — | **−1,5** |
+| Déficit hídrico do ciclo (mm abaixo do normal) | −0,0007 | −0,0007 | — |
+| Déficit × dias de calor | −0,0036 | +0,0002 | — |
+| Dias secos na janela ampla | −0,0096 | −0,0065 | — |
+| Dias de calor na janela ampla | −0,0169 | −0,0176 | — |
+| **Dias de geada na floração** | — | — | **−65 kg/ha/dia** |
+| **Chuva na floração (mm)** | — | — | **−1,6** |
 | **Chuva na colheita (mm)** | — | — | **−0,9** |
-| Calor na janela crítica (°C) | — | — | −131 |
-| Tendência tecnológica (por ano) | +2,2 % | +4,3 % | +30 kg/ha |
+| Calor na janela crítica (°C) | — | — | −126 |
+| Tendência tecnológica (por ano) | +1,8 % | +3,0 % | +32 kg/ha |
 
 **A chuva troca de sinal.** Para soja e milho (verão) o que derruba o
 rendimento é a *falta* de água e o calor — a não-linearidade central é o
@@ -87,9 +88,9 @@ dias de geada é ~0 (municípios frios do sul têm mais geada *e* trigo
 estruturalmente melhor). O sinal negativo (−50 kg/ha/dia) só aparece depois do
 efeito fixo de município. É o argumento para usar painel, não regressão simples.
 
-**A tendência tecnológica difere muito**: milho +4,3 %/ano (adoção acelerada de
+**A tendência tecnológica difere muito**: milho +3,0 %/ano (adoção acelerada de
 híbridos enquanto a produção se concentra em lavoura tecnificada), soja
-+2,2 %/ano, trigo +30 kg/ha/ano (~1,2 %). A do milho é íngreme para extrapolar
++1,8 %/ano, trigo +32 kg/ha/ano (~1,3 %). A do milho é íngreme para extrapolar
 — ver `RELATORIO_milho.md`.
 
 ---
@@ -102,16 +103,17 @@ híbridos enquanto a produção se concentra em lavoura tecnificada), soja
 |---|---|---|---|
 | 2000 | 3,00 | 1,49 | 0,55 |
 | 2012 | 4,16 | 1,01 | 0,96 |
-| 2023 | 6,64 | 0,82 | 1,50 |
+| 2024 | 6,50 | 0,80 | 1,33 |
 
-- **Soja mais que dobrou** (3,0 → 6,6 Mha) — a expansão estrutural que o modelo
+- **Soja mais que dobrou** (3,0 → 6,5 Mha) — a expansão estrutural que o modelo
   de área por tendência amortecida capta bem.
 - **Milho grão caiu quase pela metade** (1,5 → 0,8 Mha). A participação do milho
   na área de grãos de **verão** (soja + milho) foi de **33 % (2000) para 11 %
-  (2023)** — a soja tomou o lugar do milho no verão gaúcho.
-- **Trigo triplicou** (0,55 → 1,5 Mha), muito volátil. A razão *área de trigo(Y)
-  / área de soja(Y)* — proxy de dupla safra de inverno sobre a lavoura de verão —
-  subiu de **18 % para 23 %**, com picos acompanhando o preço (boom 2020–2022).
+  (2024)** — a soja tomou o lugar do milho no verão gaúcho.
+- **Trigo mais que dobrou** (0,55 → 1,33 Mha), muito volátil. A razão *área de
+  trigo(Y) / área de soja(Y)* — proxy de dupla safra de inverno sobre a lavoura
+  de verão — subiu de **18 % para 20 %**, com picos acompanhando o preço (boom
+  2020–2022).
 
 ### Substituição soja ↔ milho no nível municipal
 
@@ -120,13 +122,13 @@ e a de milho:
 
 | | valor |
 |---|---|
-| r *pooled* (todas as observações) | **+0,04** |
-| r mediano por município | **−0,10** |
-| municípios com r < 0 | 61 % de 413 |
+| r *pooled* (todas as observações) | **+0,05** |
+| r mediano por município | **−0,07** |
+| municípios com r < 0 | 59 % de 416 |
 
 O r *pooled* ~0 esconde o que o r municipal mostra: em **6 de cada 10
 municípios** as duas culturas se movem em **sentidos opostos** ano a ano — quando
-uma sobe, a outra cede. O efeito é fraco (−0,10) porque a substituição
+uma sobe, a outra cede. O efeito é fraco (−0,07) porque a substituição
 soja-por-milho é sobretudo uma **tendência estrutural de 20 anos**, não uma troca
 de portfólio anual; choques comuns de ano bom / ano ruim (que expandem ou
 contraem as duas ao mesmo tempo) diluem o sinal no dado agrupado.
@@ -146,7 +148,7 @@ contraem as duas ao mesmo tempo) diluem o sinal no dado agrupado.
 
 **Testado nas três e rejeitado** (mantém a régua da soja): ONI como preditor de
 rendimento; preço no modelo de rendimento; modelo Nerlove de preço para a área
-(no trigo a elasticidade é real, ~0,55, mas perde da tendência no backtest —
+(no trigo a elasticidade é real, ~0,52, mas perde da tendência no backtest —
 `RELATORIO_trigo.md` § 4).
 
 **Resíduo estrutural comum a soja e milho:** as secas de La Niña (2019/20 e

@@ -9,10 +9,10 @@ se aprendeu construindo o modelo.
 
 | | |
 |---|---|
-| Cobertura | 2008–2023 · 444 municípios · 5.129 observações município-ano |
+| Cobertura | 2008–2024 · 445 municípios · 5.529 observações município-ano |
 | Alvo | rendimento (kg/ha) → produção (t) |
 | Método | efeitos fixos por município + simulação de Monte Carlo |
-| Validação | backtest walk-forward 2016–2023 |
+| Validação | backtest walk-forward 2017–2024 |
 
 ---
 
@@ -24,9 +24,9 @@ chegam a cortar a produção pela metade.
 
 | Safra | Produção mediana | P10–P90 | Rendimento | Área colhida |
 |---|---|---|---|---|
-| 2024 | **22,4 Mt** | 13,5 – 24,2 Mt | 3.300 kg/ha | 6,78 Mha |
-| 2025 | **23,3 Mt** | 14,4 – 25,3 Mt | 3.341 kg/ha | 6,96 Mha |
-| 2026 | **24,5 Mt** | 15,0 – 26,8 Mt | 3.417 kg/ha | 7,17 Mha |
+| 2025 | **21,4 Mt** | 13,0 – 23,0 Mt | 3.222 kg/ha | 6,66 Mha |
+| 2026 | **22,4 Mt** | 13,6 – 24,0 Mt | 3.273 kg/ha | 6,82 Mha |
+| 2027 | **23,2 Mt** | 14,1 – 25,1 Mt | 3.320 kg/ha | 6,98 Mha |
 
 Área colhida projetada por tendência log-linear amortecida; rendimento pelo
 modelo climático descrito adiante. A faixa vem de 1.000 simulações Monte Carlo.
@@ -41,9 +41,9 @@ fração pesa mais onde o potencial é maior):
 
 ```
 log(rendimento_it) = efeito_fixo_municipio_i
-                   + tendencia_tecnologica * ano        (+2,2 %/ano)
+                   + tendencia_tecnologica * ano        (+1,8 %/ano)
                    + resposta_ao_clima(features_it)
-                   + residuo_it                         (~ ±24 %)
+                   + residuo_it                         (~ ±25 %)
 ```
 
 ### A parcela do clima é não-linear
@@ -81,35 +81,38 @@ ingênuos.
 
 | Modelo de rendimento | RMSE | MAE | Viés | Erro estadual 2021/22 |
 |---|---|---|---|---|
-| Persistência (ano anterior) | 933 | 769 | +136 | +130 % |
-| Só-tendência (sem clima) | 900 | 761 | +442 | +108 % |
-| Clima anual agregado — MVP | 898 | 768 | — | +112 % |
-| Janelas fenológicas mensais | 736 | 604 | — | — |
-| Contagens de dias diárias | 692 | 567 | +262 | +74 % |
-| + déficit hídrico não-linear | 620 | 497 | +173 | +40 % |
-| **+ alvo em log-rendimento** | **612** | **481** | **+77** | **+19 %** |
+| Persistência (ano anterior) | 1041 | 868 | +41 | +130 % |
+| Só-tendência (sem clima) | 923 | 789 | +404 | +108 % |
+| Clima anual agregado — MVP | 998 | 859 | +402 | +125 % |
+| Janelas fenológicas mensais | 797 | 648 | +242 | +58 % |
+| Contagens de dias diárias | 735 | 591 | +229 | +47 % |
+| + déficit hídrico não-linear | 654 | 525 | +210 | +38 % |
+| **+ alvo em log-rendimento** | **648** | **510** | **+117** | **+17 %** |
 
-Rendimento médio do RS ≈ 3.000 kg/ha. R² *within* (no log-rendimento): 0,59.
+Rendimento médio do RS ≈ 2.700 kg/ha (últimos 10 anos). R² *within* (no
+log-rendimento): 0,56.
 
-O salto grande é ir do clima **anual** para o **intra-safra** (898 → 736): 2021
-teve a *menor* chuva anual da série e o *maior* rendimento — o total anual não
-informa nada. Depois, cada refinamento — contagens diárias, déficit não-linear,
-alvo em log — tirou mais alguns kg/ha e, sobretudo, cortou o **viés**: de +262
-para +77 kg/ha.
+O salto grande é ir do clima **anual** para o **intra-safra** (998 → 797): 2021
+teve a *menor* chuva anual da série e o *segundo maior* rendimento — o total
+anual não informa nada por si só (2024, por exemplo, bateu o recorde de chuva
+anual e ainda assim teve rendimento bem acima da média). Depois, cada
+refinamento — contagens diárias, déficit não-linear, alvo em log — tirou mais
+alguns kg/ha e, sobretudo, cortou o **viés**: de +229 para +117 kg/ha.
 
 ### Erro na produção estadual, por ano de teste (modelo final)
 
-| 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 |
+| 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 |
 |---|---|---|---|---|---|---|---|
-| +5,5 % | −7,3 % | +0,6 % | +4,4 % | **+35,1 %** | −4,8 % | **+18,8 %** | −5,2 % |
+| −7,4 % | +0,5 % | +4,5 % | **+34,5 %** | −5,1 % | **+17,4 %** | −5,0 % | +15,8 % |
 
-Fora de 2019/20 e 2021/22 (as secas de La Niña), o erro anual fica abaixo de 8 %.
+Fora de 2019/20 e 2021/22 (as secas de La Niña) e de 2024 (+15,8 %, ainda sem
+explicação clara — não é um ano de seca), o erro anual fica abaixo de 8 %.
 
 ### Projeção de área colhida
 
 A tendência log-linear amortecida por município bate a premissa simples de
-"média dos últimos 3 anos": MAPE 15,3 % → 11,2 %, e elimina o viés estadual de
-−6 % (a área plantada no RS cresce ~3 %/ano).
+"média dos últimos 3 anos": MAPE 16,5 % → 13,4 %, e elimina o viés estadual de
+−5,3 % (a área plantada no RS cresce ~3 %/ano).
 
 ---
 
@@ -122,17 +125,17 @@ ficam no painel para experimentação — o modelo padrão não as usa.
 
 | Tentativa | Veredito | Por quê |
 |---|---|---|
-| Índice ENSO / ONI | viés +77 → +109 | Como preditor, piora o viés; como condicionante do Monte Carlo, não muda o erro. A teleconexão ENSO → chuva de verão no RS é fraca — a seca de 2019/20 foi sob El Niño (ONI +0,7). |
-| Umidade de solo (NASA POWER / MERRA-2) | RMSE 612 → 611 | Produto de modelo alimentado pela mesma precipitação que o déficit hídrico já resume; grade ~0,5° não resolve a seca localizada de 2019/20. |
-| Gradient boosting nos resíduos | RMSE 620 → 775 | Árvores não extrapolam para secas mais severas que as vistas no treino — que é exatamente onde está o valor de uma projeção. |
+| Índice ENSO / ONI | viés +117 → +151 | Como preditor, piora o viés; como condicionante do Monte Carlo, não muda o erro. A teleconexão ENSO → chuva de verão no RS é fraca — a seca de 2019/20 foi sob El Niño (ONI +0,7). |
+| Umidade de solo (NASA POWER / MERRA-2) | RMSE 648 → 649 | Produto de modelo alimentado pela mesma precipitação que o déficit hídrico já resume; grade ~0,5° não resolve a seca localizada de 2019/20. |
+| Gradient boosting nos resíduos | RMSE bem acima do modelo com déficit hídrico (hoje 654) | Árvores não extrapolam para secas mais severas que as vistas no treino — que é exatamente onde está o valor de uma projeção. |
 | Spline / potência no déficit | RMSE inalterado | A retificação simples já captura a curvatura relevante. |
-| Regressão pela mediana (LAD) | RMSE 620 → 638 | Ao ignorar a magnitude dos grandes erros de seca, ajusta melhor os anos normais e piora os anos ruins. |
+| Regressão pela mediana (LAD) | RMSE pior que o modelo com déficit hídrico (hoje 654) | Ao ignorar a magnitude dos grandes erros de seca, ajusta melhor os anos normais e piora os anos ruins. |
 
 *No modelo de área:*
 
 | Tentativa | Veredito | Por quê |
 |---|---|---|
-| Resposta de oferta ao preço (Nerlov) | MAPE 10,7 % → 19,6 % | Elasticidade da área ao preço real da soja é ~0,05 (município) / ~0 (estado). A área do RS é expansão estrutural de longo prazo, com custos afundados; não reage ao preço de um ano. O termo de preço faz o modelo prever um surto de área em 2021/22 (rally de preço) que não aconteceu. |
+| Resposta de oferta ao preço (Nerlov) | MAPE 13,4 % → 19,6 % | Elasticidade da área ao preço real da soja é ~0,02 (curto prazo) / ~0,08 (longo prazo) no estado. A área do RS é expansão estrutural de longo prazo, com custos afundados; não reage ao preço de um ano. O termo de preço faz o modelo prever um surto de área em 2021/22 (rally de preço) que não aconteceu. |
 
 *No cenário Monte Carlo:*
 
@@ -166,7 +169,7 @@ modelo parece **no teto do que os dados públicos gratuitos permitem** para o RS
 
 | Fonte | O que fornece | Acesso |
 |---|---|---|
-| SIDRA / IBGE — tabela 1612 | Área, produção, rendimento e valor da produção de soja por município/ano | API REST · 2000–2023 |
+| SIDRA / IBGE — tabela 1612 | Área, produção, rendimento e valor da produção de soja por município/ano | API REST · 2000–2024 |
 | INMET — dados históricos | Precipitação e temperatura horárias; agregadas a mensal e diário por estação | ZIP anual · 45 estações RS |
 | NOAA / CPC — ONI | Índice El Niño – La Niña por trimestre (testado, fora do modelo) | ASCII |
 | NASA POWER | Umidade do solo mensal — MERRA-2 (testado, fora do modelo) | API JSON, sem auth |

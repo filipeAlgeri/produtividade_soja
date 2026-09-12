@@ -36,7 +36,7 @@ PATH_ESTACOES = str(DIR_CLIMA / "inmet_rs_mensal.csv")
 PATH_SAIDA = str(DIR_CLIMA / "nasa_power_umidade_solo.csv")
 
 ANO_INICIO = 2000
-ANO_FIM = 2023
+ANO_FIM = 2024
 PARAMETROS = "GWETROOT,GWETPROF"
 URL = "https://power.larc.nasa.gov/api/temporal/monthly/point"
 
@@ -88,8 +88,11 @@ def main():
     ja_feitas = set()
     if Path(PATH_SAIDA).exists():
         prev = pd.read_csv(PATH_SAIDA)
-        ja_feitas = set(prev["codigo_estacao"].unique())
-        print(f"{len(ja_feitas)} já no cache {PATH_SAIDA}; só baixo as que faltam.")
+        # Uma estação só está "pronta" se o cache já cobre até ANO_FIM -- senão
+        # ela é rebaixada por inteiro (o range é sempre ANO_INICIO..ANO_FIM).
+        ultimo_ano = prev.groupby("codigo_estacao")["ano"].max()
+        ja_feitas = set(ultimo_ano[ultimo_ano >= ANO_FIM].index)
+        print(f"{len(ja_feitas)} já no cache {PATH_SAIDA} até {ANO_FIM}; só baixo as que faltam.")
 
     linhas = []
     for i, r in est.iterrows():
@@ -113,6 +116,10 @@ def main():
                     "mes": mes,
                     par.lower(): valor,
                 })
+
+    if not linhas:
+        print("Nada novo para baixar.")
+        return
 
     novo = (
         pd.DataFrame(linhas)

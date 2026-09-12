@@ -60,7 +60,7 @@ from caminhos import DIR_CLIMA, DIR_INMET_ZIPS
 # ----------------------------------------------------------------------------
 
 ANO_INICIO = 2000
-ANO_FIM = 2023
+ANO_FIM = 2024
 
 DIR_SAIDA = DIR_CLIMA
 DIR_ZIPS = DIR_INMET_ZIPS        # cache local dos ZIPs anuais do INMET (fora de dados/)

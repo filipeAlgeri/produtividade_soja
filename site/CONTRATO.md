@@ -22,7 +22,7 @@ ainda não carrega lat/lon).
   "versao_contrato": "1.0.0",
   "gerado_em": "2026-09-11T17:36:58+00:00",
   "culturas": ["soja", "milho", "trigo"],
-  "anos_historico": {"min": 2000, "max": 2023},
+  "anos_historico": {"min": 2000, "max": 2024},
   "fontes": ["IBGE/SIDRA, tabela 1612 ...", "..."]
 }
 ```
@@ -35,7 +35,7 @@ chave usada para juntar com `serie/*.json` e `previsoes/*.json`.
 
 ## `estadual/{cultura}.json`
 
-Um registro por ano (2000–2023), agregando `dados/sidra/{cultura}_rs_limpo.csv`
+Um registro por ano (2000–2024), agregando `dados/sidra/{cultura}_rs_limpo.csv`
 por soma estadual (não é uma média de municípios — rendimento e preço são
 ponderados pela área/produção agregada, não pela média simples entre
 municípios):
@@ -54,8 +54,8 @@ municípios):
 **Deflator:** ver `deflacionar()` em `build_dados.py` — mesma regra do
 pipeline (`features_intrasafra.preco_real`): deflaciona para R$ do **último
 ano da própria série**, não um ano-base fixo nem o ano corrente. Hoje isso é
-2023 (último ano fechado pelo SIDRA), então `valor_real == valor_nominal` em
-2023 e os anos anteriores ficam em reais de 2023.
+2024 (último ano fechado pelo SIDRA), então `valor_real == valor_nominal` em
+2024 e os anos anteriores ficam em reais de 2024.
 
 Preço (implícito) só existe **a nível estadual** por decisão de produto — é
 ruidoso em municípios pequenos (poucas toneladas dividindo poucos mil reais).
