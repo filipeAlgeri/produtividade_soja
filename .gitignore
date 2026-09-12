@@ -13,3 +13,6 @@ site/public/data/
 site/node_modules/
 site/dist/
 site/.astro/
+
+# Estado local do Wrangler (Fase 3)
+site/.wrangler/

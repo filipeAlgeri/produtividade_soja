@@ -17,5 +17,8 @@
   "dependencies": {
     "astro": "^7.3.2",
     "echarts": "^6.1.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.131.1"
   }
 }

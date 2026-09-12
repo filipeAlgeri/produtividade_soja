@@ -159,14 +159,21 @@ estação→ano→estado da climatologia mensal; números agora batem com a seca
 
 ## 4. Hospedagem e CI/CD — ✅ preparado (Fase 3), pendente de execução manual
 
-**Decisão final: Cloudflare Pages com integração Git**, não um
-`.github/workflows/deploy.yml` de deploy. O *build image* da própria
-Cloudflare já traz Python + Node, então ela mesma clona, roda
-`build_dados.py` + `astro build` e publica a cada push — zero segredo para
-guardar, zero workflow de deploy para manter, e preview automático de
-branch/PR de brinde. Um `.github/workflows/build-check.yml` **já commitado**
-cobre a única lacuna real (pegar build quebrado antes do merge, num PR) sem
-precisar de nenhum segredo nem publicar nada.
+**Decisão final: integração Git da Cloudflare**, não um
+`.github/workflows/deploy.yml` de deploy. O produto concreto acabou sendo um
+**Worker com "static assets"** (`site/wrangler.jsonc`, servindo `site/dist/`)
+— a Cloudflare vem unificando Pages dentro de Workers, e é essa a tela que o
+assistente de criação mostra hoje, não mais o Pages clássico (Framework
+preset/Root directory/Build output directory) descrito numa versão anterior
+deste plano. O *build image* da própria Cloudflare já traz Python + Node,
+então ela mesma clona, roda `build_dados.py` + `astro build` + `wrangler
+deploy` a cada push — zero segredo para guardar, zero workflow de deploy para
+manter, e preview automático de branch/PR de brinde. Um
+`.github/workflows/build-check.yml` **já commitado** cobre a única lacuna
+real (pegar build quebrado antes do merge, num PR) sem precisar de nenhum
+segredo nem publicar nada. Detalhes exatos (inclusive o campo "Path" que tem
+que apontar para `site`, fácil de esquecer) em
+[`DEPLOY_CLOUDFLARE.md`](DEPLOY_CLOUDFLARE.md).
 
 Roteiro completo, passo a passo (conta Cloudflare, configurações exatas de
 build, domínio próprio, e um Plano B com GitHub Actions + Wrangler caso o
@@ -185,7 +192,7 @@ públicos).
 **Domínio.** `safra-clima-rs.com.br` já está registrado. Caminho recomendado
 no runbook: delegar o DNS do domínio para a Cloudflare (gratuito, o próprio
 painel mostra os 2 nameservers para trocar no registrador) — depois disso,
-adicionar o domínio como "Custom domain" no projeto Pages é automático
+adicionar o domínio em Settings → Domains & Routes do Worker é automático
 (registro DNS certo + HTTPS emitidos sozinhos). Sem custo recorrente além do
 já pago pelo domínio.
 
@@ -195,7 +202,7 @@ Como o site é focado no RS, a pergunta relevante é **de qual estado/região do
 Brasil** vem o acesso — não só "Brasil vs. resto do mundo". Isso muda a
 recomendação:
 
-- **Cloudflare Web Analytics** (nativo do Pages, um clique, sem cookies, sem
+- **Cloudflare Web Analytics** (nativo da Cloudflare, um clique, sem cookies, sem
   banner de consentimento) é a opção mais simples e gratuita, mas só quebra por
   **país** — não serve para responder "de que região do RS/Brasil".
 - **Recomendado: [Umami Cloud](https://umami.is)**, plano gratuito. Um único
