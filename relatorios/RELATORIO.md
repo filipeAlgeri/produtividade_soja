@@ -195,3 +195,29 @@ pesado, pago, ou fora do escopo de um exercício de dados públicos:
 O **preço** (real, deflacionado por IPCA) já está no painel (`preco_soja_real`),
 para quem quiser experimentar; o modelo de área de resposta de oferta perde do
 modelo de tendência no backtest.
+
+### Ideias anotadas, não implementadas — usar a CONAB na projeção
+
+A validação cruzada SIDRA x CONAB (`pipeline/validacao_conab.py`) já existe;
+duas formas de a CONAB também alimentar a *projeção* (`pipeline/projecao_clima.py`)
+foram discutidas e ficam registradas para quando fizer sentido priorizar:
+
+1. **CONAB como baseline extra no backtest** — hoje `backtest()`
+   (`projecao_clima.py:465`) compara `modelo`/`so_tend`/`persist` no erro de
+   produção estadual por ano-teste. Daria pra acrescentar uma linha `conab`
+   usando o valor que a própria CONAB estimou para aquele ano
+   (`cultura.path_conab`), como referência de "quanto perdemos para uma
+   estimativa profissional com informação de campo". Não é um backtest no
+   mesmo sentido dos outros três métodos (a CONAB usa informação da safra em
+   curso, não só histórico), então é mais calibração de expectativa do que
+   teste de acerto.
+2. **Área da safra corrente ancorada na CONAB** — `projetar_area()`
+   (`projecao_clima.py:227`) extrapola tendência mesmo para o ano em curso,
+   quando a CONAB já tem o levantamento real de intenção de plantio para essa
+   safra. Daria pra reescalar as previsões municipais do ano em questão para
+   que o total estadual bata com `dados/conab/{cultura}_rs_conab.csv`
+   (convertendo área plantada -> colhida pela razão histórica ~0,97–1,00).
+   Só vale para o(s) ano(s) que a CONAB já cobre; não dá pra testar
+   retroativamente no `backtest_area` (não há boletins antigos arquivados) —
+   só validar ano a ano daqui pra frente, à medida que o SIDRA fechar cada
+   safra.

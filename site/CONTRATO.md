@@ -142,6 +142,33 @@ as três culturas — coeficientes de clima, projeção lado a lado, competiçã
 por área). Ver `pipeline/sintese_multicultura.py` para como cada um é
 calculado.
 
+## `validacao.json`
+
+Resumo da validação cruzada dos níveis estaduais do SIDRA/PAM contra fontes
+independentes (Emater-RS/Ascar e CONAB) — ver
+`pipeline/validacao_emater.py`/`validacao_conab.py`. Escrito só se pelo menos
+uma cultura tiver algum CSV de validação gerado em `resultados/validacao/`;
+cultura ou fonte sem CSV ficam de fora do objeto (nem toda cultura tem as
+duas fontes preenchidas).
+
+```json
+{
+  "soja": {
+    "emater": {"nome": "Emater-RS/Ascar", "ano_min": 2020, "ano_max": 2024, "n_anos": 4, "divergencia_media_abs_pct": 6.6, "n_alertas": 2},
+    "conab": {"nome": "CONAB", "ano_min": 2009, "ano_max": 2024, "n_anos": 16, "divergencia_media_abs_pct": 3.2, "n_alertas": 4}
+  },
+  "milho": { "...": "..." },
+  "trigo": { "conab": { "...": "..." } }
+}
+```
+
+`divergencia_media_abs_pct` é a média de `|divergência %|` entre SIDRA e a
+fonte, em todas as combinações (ano, variável) do CSV correspondente.
+`n_alertas` conta quantas dessas combinações passaram do limiar de alerta
+(10% por padrão, ver `--limiar` nos scripts de validação). Resumo, não
+recálculo: os CSVs completos (uma linha por ano/variável) continuam só no
+repositório, em `resultados/validacao/{cultura}/`.
+
 ## O que falta para v2 (não é dívida do MVP, é escopo adiado)
 
 - Lat/lon por município em `municipios.json` (para o mapa coroplético).

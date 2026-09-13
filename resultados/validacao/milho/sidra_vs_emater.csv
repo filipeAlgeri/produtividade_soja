@@ -1,0 +1,7 @@
+ano,variavel,sidra,emater,divergencia_%,alerta
+2022,area_plantada_ha,784000.0,785335,-0.2,False
+2022,quantidade_produzida_t,3001701.0,2983634,0.6,False
+2022,rendimento_kg_ha,3877.4603076183794,3852,0.7,False
+2024,area_plantada_ha,808916.0,808916,0.0,False
+2024,quantidade_produzida_t,4505668.0,4509000,-0.1,False
+2024,rendimento_kg_ha,5640.545818728092,5646,-0.1,False

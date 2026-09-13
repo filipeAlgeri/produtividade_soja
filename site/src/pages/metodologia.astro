@@ -18,10 +18,36 @@ import Base from "../layouts/Base.astro";
             <tr><td>INMET, dados históricos</td><td>Precipitação e temperatura horárias por estação</td><td>Estação/hora</td></tr>
             <tr><td>IBGE/SIDRA, tabela 1737</td><td>IPCA (deflator dos valores em reais)</td><td>Ano</td></tr>
             <tr><td>NOAA/CPC</td><td>Índice ONI (El Niño/La Niña) — testado, hoje fora do modelo</td><td>Mês</td></tr>
+            <tr><td>Emater-RS/Ascar</td><td>Estimativa de safra estadual — validação cruzada dos níveis do SIDRA, fora do modelo</td><td>Estado/ano</td></tr>
+            <tr><td>CONAB</td><td>Série histórica de área/produção/rendimento — segunda validação cruzada dos níveis do SIDRA, fora do modelo</td><td>Estado (UF)/safra</td></tr>
           </tbody>
         </table>
       </div>
       <p class="legenda">100% públicas. Clima é atribuído a cada município pela estação meteorológica mais próxima (não há interpolação espacial).</p>
+    </section>
+
+    <section class="bloco">
+      <h2>Validação cruzada dos níveis</h2>
+      <p>
+        O SIDRA/PAM é a única fonte de área/produção/rendimento usada no
+        modelo — inclusive para a tendência tecnológica extrapolada nas
+        previsões. Para checar se esses níveis estão certos, comparamos os
+        totais estaduais do SIDRA, ano a ano, contra duas fontes
+        independentes: a Emater-RS/Ascar (boletim próprio, RS) e a CONAB
+        (série histórica nacional por UF). As duas concordam com o SIDRA na
+        maior parte dos anos; divergências maiores (linhas com alerta) tendem
+        a coincidir com safras de quebra por seca ou perda de qualidade na
+        colheita, onde é mais difícil estimar a safra em tempo real.
+      </p>
+      <div class="tabela-caixa">
+        <table class="tabela-dados" id="tabela-validacao">
+          <thead>
+            <tr><th>Cultura</th><th>Fonte</th><th>Período comparado</th><th>Divergência média</th><th>Anos com alerta (&gt;10%)</th></tr>
+          </thead>
+          <tbody><tr><td colspan="5" class="carregando">Carregando…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="legenda">Divergência média = média de |SIDRA − fonte| / fonte, em todas as combinações (ano, variável) comparadas. Detalhe completo (uma linha por ano/variável) em <code>resultados/validacao/&#123;cultura&#125;/</code> no <a href="https://github.com/filipeAlgeri/produtividade_soja" target="_blank" rel="noopener">repositório</a>.</p>
     </section>
 
     <section class="bloco">
@@ -93,6 +119,8 @@ import Base from "../layouts/Base.astro";
   import { buscarJSON } from "../lib/dados.js";
   import { fmtNum } from "../lib/formato.js";
 
+  const NOMES_CULTURA = { soja: "Soja", milho: "Milho", trigo: "Trigo" };
+
   async function montar() {
     const corpo = document.querySelector("#tabela-comparativo tbody");
     try {
@@ -111,4 +139,29 @@ import Base from "../layouts/Base.astro";
     }
   }
   montar();
+
+  async function montarValidacao() {
+    const corpo = document.querySelector("#tabela-validacao tbody");
+    try {
+      const porCultura = await buscarJSON("/data/validacao.json");
+      const linhas = [];
+      for (const [slug, fontes] of Object.entries(porCultura)) {
+        for (const f of Object.values(fontes)) {
+          linhas.push({ cultura: NOMES_CULTURA[slug] ?? slug, ...f });
+        }
+      }
+      corpo.innerHTML = linhas.map((l) => `
+        <tr>
+          <td>${l.cultura}</td>
+          <td>${l.nome}</td>
+          <td>${l.ano_min}–${l.ano_max} (${l.n_anos} anos)</td>
+          <td>${fmtNum(l.divergencia_media_abs_pct, 1)}%</td>
+          <td>${l.n_alertas}</td>
+        </tr>`).join("");
+    } catch (erro) {
+      console.error(erro);
+      corpo.innerHTML = `<tr><td colspan="5">Não foi possível carregar esta tabela agora.</td></tr>`;
+    }
+  }
+  montarValidacao();
 </script>

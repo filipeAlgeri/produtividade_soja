@@ -266,6 +266,36 @@ def montar_previsoes(cultura) -> dict:
     }
 
 
+def montar_validacao() -> dict:
+    """Resumo da validação cruzada SIDRA x {Emater, CONAB} por cultura (ver
+    pipeline/validacao_emater.py e validacao_conab.py) -- só resume os CSVs já
+    gerados por esses scripts, não recalcula nada. Cultura/fonte sem CSV ainda
+    gerado fica de fora (nem toda cultura tem Emater ou CONAB preenchidos)."""
+    NOMES_FONTE = {"emater": "Emater-RS/Ascar", "conab": "CONAB"}
+    resultado = {}
+    for slug in CULTURAS_ORDEM:
+        cultura = CULTURAS[slug]
+        fontes = {}
+        for chave, nome_arquivo in [("emater", "sidra_vs_emater.csv"), ("conab", "sidra_vs_conab.csv")]:
+            path = cultura.dir_validacao / nome_arquivo
+            if not path.exists():
+                continue
+            df = pd.read_csv(path)
+            if df.empty:
+                continue
+            fontes[chave] = {
+                "nome": NOMES_FONTE[chave],
+                "ano_min": int(df["ano"].min()),
+                "ano_max": int(df["ano"].max()),
+                "n_anos": int(df["ano"].nunique()),
+                "divergencia_media_abs_pct": round(float(df["divergencia_%"].abs().mean()), 1),
+                "n_alertas": int(df["alerta"].sum()),
+            }
+        if fontes:
+            resultado[slug] = fontes
+    return resultado
+
+
 def montar_sintese(dir_sintese: Path) -> dict:
     return {
         "area_estadual": registros(pd.read_csv(dir_sintese / "area_estadual.csv").round(3)),
@@ -303,6 +333,10 @@ def main() -> None:
 
     if DIR_SINTESE.exists() and any(DIR_SINTESE.glob("*.csv")):
         escrever(DIR_SAIDA / "sintese.json", montar_sintese(DIR_SINTESE))
+
+    validacao = montar_validacao()
+    if validacao:
+        escrever(DIR_SAIDA / "validacao.json", validacao)
 
     print("\nOK.")
 
