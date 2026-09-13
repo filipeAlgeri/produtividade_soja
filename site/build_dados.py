@@ -16,7 +16,11 @@ aqui e as duas partes não podem divergir silenciosamente.
 Uso:
     python build_dados.py
 
-Depende de: pandas (nenhuma outra dependência do pipeline).
+Depende de: pandas (nenhuma outra dependência do pipeline -- o build da
+Cloudflare só tem pandas/numpy pré-instalados, sem `requests`). `requests`
+só é importado dentro de carregar_malha_municipios(), sob demanda, e só
+entra em jogo se o cache do GeoJSON ainda não existir -- como o cache fica
+versionado em dados/aux/, um clone normal do repo nunca precisa dele.
 """
 
 import gzip
@@ -36,6 +40,17 @@ from caminhos import DIR_AUX, DIR_CLIMA, DIR_SINTESE         # noqa: E402
 
 DIR_SAIDA = Path(__file__).resolve().parent / "public" / "data"
 VERSAO_CONTRATO = "1.0.0"
+
+# Malha municipal do RS (mapa coroplético) -- IBGE Malhas Territoriais, a
+# mesma fonte pública do resto do projeto. "qualidade=minima" já simplifica a
+# geometria o bastante para o site (497 municípios, ~230 KB / ~55 KB gzip);
+# cacheada em dados/aux/ e só baixada de novo se o cache não existir (mesmo
+# padrão do ZIP anual do INMET em pipeline/coleta_inmet_rs.py).
+URL_MALHA_RS = (
+    "https://servicodados.ibge.gov.br/api/v3/malhas/estados/43"
+    "?intrarregiao=municipio&formato=application/vnd.geo+json&qualidade=minima"
+)
+PATH_MALHA_RS = DIR_AUX / "malha_municipios_rs.geojson"
 
 CULTURAS_ORDEM = ["soja", "milho", "trigo"]
 
@@ -266,6 +281,55 @@ def montar_previsoes(cultura) -> dict:
     }
 
 
+def montar_validacao() -> dict:
+    """Resumo da validação cruzada SIDRA x {Emater, CONAB} por cultura (ver
+    pipeline/validacao_emater.py e validacao_conab.py) -- só resume os CSVs já
+    gerados por esses scripts, não recalcula nada. Cultura/fonte sem CSV ainda
+    gerado fica de fora (nem toda cultura tem Emater ou CONAB preenchidos)."""
+    NOMES_FONTE = {"emater": "Emater-RS/Ascar", "conab": "CONAB"}
+    resultado = {}
+    for slug in CULTURAS_ORDEM:
+        cultura = CULTURAS[slug]
+        fontes = {}
+        for chave, nome_arquivo in [("emater", "sidra_vs_emater.csv"), ("conab", "sidra_vs_conab.csv")]:
+            path = cultura.dir_validacao / nome_arquivo
+            if not path.exists():
+                continue
+            df = pd.read_csv(path)
+            if df.empty:
+                continue
+            fontes[chave] = {
+                "nome": NOMES_FONTE[chave],
+                "ano_min": int(df["ano"].min()),
+                "ano_max": int(df["ano"].max()),
+                "n_anos": int(df["ano"].nunique()),
+                "divergencia_media_abs_pct": round(float(df["divergencia_%"].abs().mean()), 1),
+                "n_alertas": int(df["alerta"].sum()),
+            }
+        if fontes:
+            resultado[slug] = fontes
+    return resultado
+
+
+def carregar_malha_municipios() -> dict:
+    """GeoJSON dos municípios do RS (IBGE Malhas Territoriais), para o mapa
+    coroplético. Usa o cache em PATH_MALHA_RS se existir; senão baixa e salva
+    lá (mesmo padrão de baixar_zip_ano em pipeline/coleta_inmet_rs.py). Import
+    de `requests` fica aqui dentro (não no topo do módulo) porque só é
+    necessário nesse caminho sem cache -- o build da Cloudflare não tem
+    `requests` instalado, só pandas/numpy."""
+    if PATH_MALHA_RS.exists():
+        return json.loads(PATH_MALHA_RS.read_text())
+
+    import requests
+    resp = requests.get(URL_MALHA_RS, timeout=60)
+    resp.raise_for_status()
+    malha = resp.json()
+    PATH_MALHA_RS.parent.mkdir(parents=True, exist_ok=True)
+    PATH_MALHA_RS.write_text(json.dumps(malha, ensure_ascii=False, separators=(",", ":")))
+    return malha
+
+
 def montar_sintese(dir_sintese: Path) -> dict:
     return {
         "area_estadual": registros(pd.read_csv(dir_sintese / "area_estadual.csv").round(3)),
@@ -300,9 +364,14 @@ def main() -> None:
     escrever(DIR_SAIDA / "meta.json", montar_meta(anos_por_cultura))
     escrever(DIR_SAIDA / "municipios.json", registros(montar_municipios()))
     escrever(DIR_SAIDA / "clima" / "estadual.json", montar_clima_estadual())
+    escrever(DIR_SAIDA / "geo" / "municipios_rs.geojson", carregar_malha_municipios())
 
     if DIR_SINTESE.exists() and any(DIR_SINTESE.glob("*.csv")):
         escrever(DIR_SAIDA / "sintese.json", montar_sintese(DIR_SINTESE))
+
+    validacao = montar_validacao()
+    if validacao:
+        escrever(DIR_SAIDA / "validacao.json", validacao)
 
     print("\nOK.")
 

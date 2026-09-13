@@ -22,7 +22,10 @@ Ex. soja (safra de verão): a safra Y vai de out/Y-1 a abr/Y.
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from caminhos import DIR_SIDRA, DIR_PAINEL, DIR_EDA, DIR_MODELO, DIR_PROJECAO
+from caminhos import (
+    DIR_SIDRA, DIR_PAINEL, DIR_EDA, DIR_MODELO, DIR_PROJECAO,
+    DIR_EMATER, DIR_CONAB, DIR_VALIDACAO,
+)
 
 
 def _conjuntos_features_verao(janela_critica: str, janela_ampla: str) -> list:
@@ -160,6 +163,29 @@ class Cultura:
         return str(DIR_SIDRA / f"{self.slug}_rs_limpo.csv")
 
     @property
+    def path_emater(self) -> str:
+        """Estimativa estadual da Emater-RS/Ascar, digitada à mão a partir do
+        Informativo Conjuntural (não há API/planilha oficial). Usada só para
+        validação cruzada -- ver `validacao_emater.py`."""
+        return str(DIR_EMATER / f"{self.slug}_rs_emater.csv")
+
+    @property
+    def dir_conab_bruto(self) -> Path:
+        """Pasta com as 3 planilhas baixadas à mão do "Séries Históricas de
+        Grãos por UF" da CONAB (areaPlantadaUF.xls, producaoUF.xls,
+        produtividadeUF.xls) para esta cultura -- o filtro de produto do site
+        da CONAB precisa estar em "Soja" / "Milho total" / "Trigo" antes do
+        download, um de cada vez (os 3 arquivos saem sempre com esse nome)."""
+        return DIR_CONAB / self.slug
+
+    @property
+    def path_conab(self) -> str:
+        """Série estadual da CONAB, gerada por `coleta_conab.py` a partir de
+        `dir_conab_bruto`. Usada só para validação cruzada -- ver
+        `validacao_conab.py`."""
+        return str(DIR_CONAB / f"{self.slug}_rs_conab.csv")
+
+    @property
     def path_painel_anual(self) -> str:
         return str(DIR_PAINEL / f"painel_{self.slug}_clima_rs.csv")
 
@@ -182,6 +208,10 @@ class Cultura:
     @property
     def dir_projecao(self) -> Path:
         return DIR_PROJECAO / self.slug
+
+    @property
+    def dir_validacao(self) -> Path:
+        return DIR_VALIDACAO / self.slug
 
 
 # ---------------------------------------------------------------------------

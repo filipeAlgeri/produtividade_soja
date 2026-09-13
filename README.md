@@ -42,13 +42,15 @@ soja entre municípios do RS e ao longo dos anos?
 | [INMET](https://portal.inmet.gov.br/dadoshistoricos) | Precipitação e temperatura horárias | Estação meteorológica/hora | Download de ZIP anual |
 | [kelvins/municipios-brasileiros](https://github.com/kelvins/municipios-brasileiros) | Latitude/longitude de todos os municípios do Brasil | Município | CSV no GitHub |
 | NOAA/CPC · NASA POWER · SIDRA/IBGE (tabela 1737) | ONI, umidade de solo e IPCA — todos **testados e fora do modelo** (etapa 6) | Ano | APIs públicas |
+| [Emater-RS/Ascar](https://www.emater.tche.br/site/info-agro/informativo_conjuntural.php) | Estimativa de safra estadual (área, produção, rendimento) — validação cruzada dos níveis do SIDRA/PAM, fora do modelo | Estado/ano | Boletim "Informativo Conjuntural" (PDF); sem API, digitado à mão em `dados/emater/` |
+| [CONAB](https://www.conab.gov.br/info-agro/safras/serie-historica-das-safras) (Séries Históricas de Grãos por UF) | Área plantada, produtividade e produção (sem área colhida) — segunda validação cruzada dos níveis do SIDRA/PAM, fora do modelo | Estado (UF)/safra | Planilha oficial; sem API, baixada à mão em `dados/conab/<cultura>/` e processada por `coleta_conab.py` |
 
 ## Estrutura de pastas
 
 ```
 pipeline/      scripts do pipeline (só código)
-dados/         CSVs de entrada/intermediários (sidra/, clima/, aux/, painel/)
-resultados/    saídas do pipeline (eda/, modelo/, projecao/, sintese/)
+dados/         CSVs de entrada/intermediários (sidra/, clima/, aux/, painel/, emater/, conab/)
+resultados/    saídas do pipeline (eda/, modelo/, projecao/, sintese/, validacao/)
 relatorios/    relatórios e planos em Markdown
 inmet_rs/zips/ cache local dos ZIPs anuais do INMET (gitignored, regenerável)
 ```
@@ -78,6 +80,10 @@ caminhos abaixo são para `--cultura soja` (padrão); `<c>` = slug da cultura.
 opcional (fora do orquestrador):
    coleta_umidade_solo.py         -> dados/clima/nasa_power_umidade_solo.csv  (compartilhado; lido pela etapa 6)
    sintese_multicultura.py        -> resultados/sintese/*  (consolida soja + milho + trigo; roda após os 3 pipelines)
+   validacao_emater.py            -> resultados/validacao/<c>/*  (SIDRA/PAM x Emater-RS/Ascar; lê dados/emater/<c>_rs_emater.csv)
+   coleta_conab.py                -> dados/conab/<c>_rs_conab.csv  (lê dados/conab/<c>/{areaPlantadaUF,producaoUF,produtividadeUF}.xls, baixados à mão)
+   validacao_conab.py             -> resultados/validacao/<c>/*  (SIDRA/PAM x CONAB; lê dados/conab/<c>_rs_conab.csv)
+   validacao_fontes.py            -> resultados/validacao/<c>/*  (SIDRA/PAM x Emater x CONAB combinadas, quando houver ≥2 fontes)
 ```
 
 Cada etapa lê o arquivo de saída da etapa anterior — por isso a ordem
@@ -355,6 +361,79 @@ seca), não de modelo.
 A premissa simples subestima a área de forma sistemática (a área plantada no RS
 cresce ~3 %/ano); a tendência amortecida elimina esse viés — o que mais importa
 para o número de produção, que se acumula em projeções de vários anos à frente.
+
+### Opcional — Validação cruzada com a Emater-RS/Ascar (`validacao_emater.py`)
+
+Confere os **níveis** estaduais do SIDRA/PAM (área, produção, rendimento,
+agregados por ano em todo o RS) contra a estimativa de safra independente da
+Emater-RS/Ascar. Motivação: a tendência tecnológica do modelo de projeção
+(etapa 7) é extrapolada a partir do nível reportado pelo SIDRA — se esse nível
+estiver deslocado, a extrapolação erra na mesma direção (ver
+[`relatorios/RELATORIO_milho.md`](relatorios/RELATORIO_milho.md) § 4).
+
+A Emater-RS/Ascar não tem API nem planilha para download — publica só via
+boletim semanal ("Informativo Conjuntural", PDF) e releases de imprensa, em
+nível estadual/regional (não por município). Por isso os números são
+**digitados à mão** em `dados/emater/<cultura>_rs_emater.csv` (colunas: `ano`,
+`area_plantada_ha`, `area_colhida_ha`, `quantidade_produzida_t`,
+`rendimento_kg_ha`, `fonte`, `data_publicacao`, `observacao`; deixe em branco
+o que o boletim não informar) a partir dos releases em
+[agricultura.rs.gov.br](https://www.agricultura.rs.gov.br) ou
+[emater.tche.br](https://www.emater.tche.br/site/info-agro/informativo_conjuntural.php).
+
+```bash
+python validacao_emater.py                  # soja (padrão)
+python validacao_emater.py --cultura milho
+python validacao_emater.py --limiar 15       # limiar de alerta em % (padrão: 10)
+```
+
+Saída em `resultados/validacao/<cultura>/`: `sidra_vs_emater.csv` (uma linha
+por ano/variável, com os dois valores e a divergência %) e o gráfico
+`01_sidra_vs_emater.png`. Se o CSV da cultura ainda não existir, o script
+avisa e sai sem erro — não é uma etapa obrigatória do pipeline.
+
+### Opcional — Validação cruzada com a CONAB (`coleta_conab.py` + `validacao_conab.py`)
+
+Segunda fonte independente para a mesma pergunta ("o nível do SIDRA/PAM está
+certo?") — mesma motivação da seção anterior. Diferente da Emater, a CONAB
+publica as "Séries Históricas de Grãos por UF" em planilha oficial, mas sem
+API REST estável: em
+[conab.gov.br/info-agro/safras/serie-historica-das-safras](https://www.conab.gov.br/info-agro/safras/serie-historica-das-safras),
+filtre o produto desejado ("Soja", "Milho total" — não 1ª/2ª safra separadas —
+ou "Trigo") e baixe as 3 planilhas que o site gera (sempre com esse nome:
+`areaPlantadaUF.xls`, `producaoUF.xls`, `produtividadeUF.xls`); salve as 3 em
+`dados/conab/<cultura>/` (repita para cada cultura, trocando o filtro antes de
+baixar de novo). Essa série não tem área colhida (só plantada) — o CSV de
+saída deixa essa coluna em branco e a validação ignora essa variável.
+
+```bash
+python coleta_conab.py                       # extrai a série do RS para soja (padrão) -> dados/conab/soja_rs_conab.csv
+python coleta_conab.py --cultura milho
+
+python validacao_conab.py                    # soja (padrão)
+python validacao_conab.py --cultura milho
+```
+
+Saída em `resultados/validacao/<cultura>/`: `sidra_vs_conab.csv` e
+`02_sidra_vs_conab.png`, no mesmo formato da validação com a Emater. Se as
+planilhas da cultura ainda não tiverem sido baixadas, o script avisa e sai
+sem erro.
+
+### Opcional — Comparativo combinado das 3 fontes (`validacao_fontes.py`)
+
+Quando SIDRA, Emater-RS/Ascar e CONAB tiverem pelo menos duas fontes de
+comparação disponíveis para o mesmo ano, este script junta as três séries num
+único CSV/gráfico — útil quando Emater e CONAB divergem entre si, não só do
+SIDRA.
+
+```bash
+python validacao_fontes.py                  # soja (padrão)
+python validacao_fontes.py --cultura milho
+```
+
+Saída em `resultados/validacao/<cultura>/`: `sidra_vs_todas_fontes.csv` e
+`03_sidra_vs_todas_fontes.png`. Se menos de duas fontes de comparação
+estiverem disponíveis para a cultura, o script avisa e sai sem erro.
 
 ## Como rodar
 
