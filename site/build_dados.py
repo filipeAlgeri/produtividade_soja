@@ -16,9 +16,11 @@ aqui e as duas partes não podem divergir silenciosamente.
 Uso:
     python build_dados.py
 
-Depende de: pandas e requests (o mesmo `requests` já usado pelos scripts de
-coleta do pipeline -- só entra em jogo na primeira execução, para baixar e
-cachear a malha municipal do RS; com o cache presente, roda sem rede).
+Depende de: pandas (nenhuma outra dependência do pipeline -- o build da
+Cloudflare só tem pandas/numpy pré-instalados, sem `requests`). `requests`
+só é importado dentro de carregar_malha_municipios(), sob demanda, e só
+entra em jogo se o cache do GeoJSON ainda não existir -- como o cache fica
+versionado em dados/aux/, um clone normal do repo nunca precisa dele.
 """
 
 import gzip
@@ -29,7 +31,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import requests
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "pipeline"))
@@ -313,10 +314,14 @@ def montar_validacao() -> dict:
 def carregar_malha_municipios() -> dict:
     """GeoJSON dos municípios do RS (IBGE Malhas Territoriais), para o mapa
     coroplético. Usa o cache em PATH_MALHA_RS se existir; senão baixa e salva
-    lá (mesmo padrão de baixar_zip_ano em pipeline/coleta_inmet_rs.py)."""
+    lá (mesmo padrão de baixar_zip_ano em pipeline/coleta_inmet_rs.py). Import
+    de `requests` fica aqui dentro (não no topo do módulo) porque só é
+    necessário nesse caminho sem cache -- o build da Cloudflare não tem
+    `requests` instalado, só pandas/numpy."""
     if PATH_MALHA_RS.exists():
         return json.loads(PATH_MALHA_RS.read_text())
 
+    import requests
     resp = requests.get(URL_MALHA_RS, timeout=60)
     resp.raise_for_status()
     malha = resp.json()
