@@ -25,7 +25,7 @@ para soja, milho e trigo no RS) em um **site público** onde o visitante possa:
 
 Decisões já tomadas: **site estático** com JSON pré-computado, hospedagem
 gratuita; **MVP** = estadual completo + municipal por gráfico/tabela pesquisável
-(mapa coroplético fica para a v2); previsões **exibidas** (pré-computadas, sem
+(mapa coroplético entrou na v2, ver § 3 e § 6); previsões **exibidas** (pré-computadas, sem
 recálculo pelo usuário); domínio **safra-clima-rs.com.br** (já registrado);
 repositório **público**; frontend em **Astro**; disclaimer/licença explícitos
 no rodapé e na página de metodologia. Ver § 8 para o fechamento de todas as
@@ -123,7 +123,11 @@ Stack: [Astro](https://astro.build) 7 (HTML estático, zero JS por padrão) +
 `ScatterChart`, `CustomChart`; ~600 KB, um chunk só, compartilhado e
 cacheado entre as páginas que têm gráfico). Tabela municipal é vanilla JS
 (busca + ordenação por coluna, sem lib — ~450 linhas não precisa de
-virtualização). Mapa continua v2 (Leaflet + malha do IBGE).
+virtualização). Mapa coroplético por município (rendimento/produção/área,
+seletor de ano) usa o **mesmo ECharts** já carregado — nenhuma lib de mapa
+nova — com a malha municipal do RS baixada uma vez da API de Malhas
+Territoriais do IBGE e cacheada (`site/src/lib/graficos/mapa.js`, dado em
+`geo/municipios_rs.geojson`, ver `CONTRATO.md`).
 
 Todo dado é buscado por `fetch` em runtime (nunca embutido no build) — fiel
 ao contrato da Fase 1: atualizar `site/public/data/*.json` não exige
@@ -307,7 +311,7 @@ qualquer código de site.
 | **1. Contrato de dados** ✅ | `site/build_dados.py` gera todos os JSON; `site/CONTRATO.md`; validação de tamanho (gzip) | Fase 0 | feito |
 | **2. Frontend MVP** ✅ (falta o deploy) | Astro + páginas culturas/clima/previsões/metodologia; gráficos ECharts; tabela municipal | Fase 1 | feito |
 | **3. CI/CD** ✅ preparado, ⏳ execução manual | Integração Git da Cloudflare Pages (runbook em `DEPLOY_CLOUDFLARE.md`) + `build-check.yml`; falta você rodar os passos de conta/domínio/Umami | Fase 2 | feito (código); ~30–60 min de você |
-| **4. v2** | Mapa coroplético (Leaflet + malha IBGE), comparador de culturas/municípios, permalinks com estado na URL, download por recorte | Fase 3 | ~3–5 dias |
+| **4. v2** | Mapa coroplético ✅ (ECharts + malha do IBGE, sem lib nova — ver § 3), comparador de culturas/municípios, permalinks com estado na URL, download por recorte | Fase 3 | mapa: feito; resto ~2–4 dias |
 | **5. Atualização intra-ano** (opcional/futuro) | Coletor incremental de clima via API + modo "safra parcial" na projeção + cron semanal | Fase 3 | ver § 7 |
 
 Manutenção anual (depois de pronto): rodar o pipeline quando a PAM fechar

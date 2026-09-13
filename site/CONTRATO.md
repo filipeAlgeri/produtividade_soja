@@ -12,8 +12,8 @@ conhece este schema — nunca lê CSV do pipeline diretamente. Regras gerais:
   rebuildar o frontend.
 
 Esta versão (`1.0.0`) é **MVP**: estadual completo + série municipal por
-gráfico/tabela; mapa coroplético fica para a v2 (por isso `municipios.json`
-ainda não carrega lat/lon).
+gráfico/tabela; o mapa coroplético (`geo/municipios_rs.geojson`, ver abaixo)
+foi a primeira peça da v2 a entrar.
 
 ## `meta.json`
 
@@ -87,8 +87,10 @@ Campos de clima **dependem do perfil da cultura** (`pipeline/culturas.py`,
 para soja, dez-jan para milho, set-out para trigo): não são comparáveis
 diretamente entre culturas sem saber a janela.
 
-> Sem preço nem mapa aqui de propósito (decisões de produto do MVP) — preço é
-> só estadual (`estadual/*.json`); mapa coroplético é v2.
+> Sem preço aqui de propósito (decisão de produto do MVP) — preço só existe a
+> nível estadual (`estadual/*.json`). O mapa coroplético usa este mesmo
+> arquivo (`rendimento_kg_ha`/`producao_t`/`area_colhida_ha`, por `codigo`)
+> junto com `geo/municipios_rs.geojson` — ver abaixo.
 
 ## `clima/estadual.json`
 
@@ -135,6 +137,20 @@ forward já rodados pelo pipeline — `build_dados.py` não recalcula nada).
 `rendimento_por_metodo` é a média do backtest por método em todos os anos de
 teste; ver `relatorios/RELATORIO*.md` para a leitura completa por safra.
 
+## `geo/municipios_rs.geojson`
+
+`FeatureCollection` com um polígono por município do RS (497 *features*),
+cada um com `properties.codarea` = código IBGE de 7 dígitos (o mesmo `codigo`
+usado em `municipios.json`/`serie/*.json` — chave de junção, sem precisar de
+lat/lon). Fonte: [API de Malhas Territoriais do IBGE](https://servicodados.ibge.gov.br/api/docs/malhas)
+(`/api/v3/malhas/estados/43`, `qualidade=minima`), baixada uma vez e cacheada
+em `dados/aux/malha_municipios_rs.geojson` por `build_dados.py` (só baixa de
+novo se o cache não existir). ~230 KB / ~55 KB gzip.
+
+O frontend injeta `properties.name` (o nome do município, de
+`municipios.json`) em cada *feature* antes de `echarts.registerMap` — o
+GeoJSON do IBGE não traz nome, só o código (ver `site/src/lib/graficos/mapa.js`).
+
 ## `sintese.json`
 
 Passagem quase direta dos 4 CSVs de `resultados/sintese/` (comparação entre
@@ -171,6 +187,5 @@ repositório, em `resultados/validacao/{cultura}/`.
 
 ## O que falta para v2 (não é dívida do MVP, é escopo adiado)
 
-- Lat/lon por município em `municipios.json` (para o mapa coroplético).
 - `clima/municipal.json` unificado entre culturas (hoje o clima municipal só
   existe embutido em `serie/{cultura}.json`, por cultura).

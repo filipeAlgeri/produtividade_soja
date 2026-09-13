@@ -1,17 +1,19 @@
 // Import modular do ECharts (só os módulos usados no site, não o pacote
 // inteiro) -- registrado uma vez, reaproveitado por todo gráfico da página.
 import * as echarts from "echarts/core";
-import { LineChart, BarChart, ScatterChart, CustomChart } from "echarts/charts";
+import { LineChart, BarChart, ScatterChart, CustomChart, MapChart } from "echarts/charts";
 import {
   GridComponent, TooltipComponent, LegendComponent,
   DataZoomComponent, TitleComponent, MarkLineComponent,
+  GeoComponent, VisualMapComponent,
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 
 echarts.use([
-  LineChart, BarChart, ScatterChart, CustomChart,
+  LineChart, BarChart, ScatterChart, CustomChart, MapChart,
   GridComponent, TooltipComponent, LegendComponent,
   DataZoomComponent, TitleComponent, MarkLineComponent,
+  GeoComponent, VisualMapComponent,
   CanvasRenderer,
 ]);
 

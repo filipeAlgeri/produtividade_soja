@@ -16,7 +16,9 @@ aqui e as duas partes não podem divergir silenciosamente.
 Uso:
     python build_dados.py
 
-Depende de: pandas (nenhuma outra dependência do pipeline).
+Depende de: pandas e requests (o mesmo `requests` já usado pelos scripts de
+coleta do pipeline -- só entra em jogo na primeira execução, para baixar e
+cachear a malha municipal do RS; com o cache presente, roda sem rede).
 """
 
 import gzip
@@ -27,6 +29,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "pipeline"))
@@ -36,6 +39,17 @@ from caminhos import DIR_AUX, DIR_CLIMA, DIR_SINTESE         # noqa: E402
 
 DIR_SAIDA = Path(__file__).resolve().parent / "public" / "data"
 VERSAO_CONTRATO = "1.0.0"
+
+# Malha municipal do RS (mapa coroplético) -- IBGE Malhas Territoriais, a
+# mesma fonte pública do resto do projeto. "qualidade=minima" já simplifica a
+# geometria o bastante para o site (497 municípios, ~230 KB / ~55 KB gzip);
+# cacheada em dados/aux/ e só baixada de novo se o cache não existir (mesmo
+# padrão do ZIP anual do INMET em pipeline/coleta_inmet_rs.py).
+URL_MALHA_RS = (
+    "https://servicodados.ibge.gov.br/api/v3/malhas/estados/43"
+    "?intrarregiao=municipio&formato=application/vnd.geo+json&qualidade=minima"
+)
+PATH_MALHA_RS = DIR_AUX / "malha_municipios_rs.geojson"
 
 CULTURAS_ORDEM = ["soja", "milho", "trigo"]
 
@@ -296,6 +310,21 @@ def montar_validacao() -> dict:
     return resultado
 
 
+def carregar_malha_municipios() -> dict:
+    """GeoJSON dos municípios do RS (IBGE Malhas Territoriais), para o mapa
+    coroplético. Usa o cache em PATH_MALHA_RS se existir; senão baixa e salva
+    lá (mesmo padrão de baixar_zip_ano em pipeline/coleta_inmet_rs.py)."""
+    if PATH_MALHA_RS.exists():
+        return json.loads(PATH_MALHA_RS.read_text())
+
+    resp = requests.get(URL_MALHA_RS, timeout=60)
+    resp.raise_for_status()
+    malha = resp.json()
+    PATH_MALHA_RS.parent.mkdir(parents=True, exist_ok=True)
+    PATH_MALHA_RS.write_text(json.dumps(malha, ensure_ascii=False, separators=(",", ":")))
+    return malha
+
+
 def montar_sintese(dir_sintese: Path) -> dict:
     return {
         "area_estadual": registros(pd.read_csv(dir_sintese / "area_estadual.csv").round(3)),
@@ -330,6 +359,7 @@ def main() -> None:
     escrever(DIR_SAIDA / "meta.json", montar_meta(anos_por_cultura))
     escrever(DIR_SAIDA / "municipios.json", registros(montar_municipios()))
     escrever(DIR_SAIDA / "clima" / "estadual.json", montar_clima_estadual())
+    escrever(DIR_SAIDA / "geo" / "municipios_rs.geojson", carregar_malha_municipios())
 
     if DIR_SINTESE.exists() and any(DIR_SINTESE.glob("*.csv")):
         escrever(DIR_SAIDA / "sintese.json", montar_sintese(DIR_SINTESE))

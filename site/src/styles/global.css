@@ -178,6 +178,15 @@ section.bloco > p.legenda {
 }
 .grafico.pequeno { height: 280px; }
 
+/* O mapa do RS tem proporção quase quadrada -- em telas largas o fator
+   limitante é a altura (o ECharts escala mantendo a proporção), então
+   aumentar a altura aqui também aumenta a largura efetiva do mapa
+   renderizado, o que é necessário para diferenciar municípios pequenos. */
+.grafico.grande { height: 460px; }
+@media (min-width: 700px) {
+  .grafico.grande { height: 860px; }
+}
+
 .carregando {
   color: var(--cor-texto-suave);
   font-size: 0.9rem;
