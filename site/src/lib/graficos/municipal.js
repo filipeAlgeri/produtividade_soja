@@ -26,7 +26,7 @@ export async function montarSerieMunicipal(elId, cultura, codigo) {
     instancia.setOption({
       textStyle: { color: c.texto, fontFamily: "inherit" },
       grid: { left: 56, right: 56, top: 40, bottom: 30 },
-      tooltip: { trigger: "axis", valueFormatter: (v) => (v == null ? "—" : v.toLocaleString("pt-BR")) },
+      tooltip: { trigger: "axis", confine: true, valueFormatter: (v) => (v == null ? "—" : v.toLocaleString("pt-BR")) },
       legend: { data: ["Área colhida (ha)", "Rendimento (kg/ha)"], textStyle: { color: c.textoSuave }, top: 0 },
       xAxis: { type: "category", data: serie.map((d) => d.ano), axisLine: { lineStyle: { color: c.borda } } },
       yAxis: [

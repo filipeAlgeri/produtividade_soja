@@ -16,6 +16,7 @@ export async function montarClimatologia(elId) {
       grid: { left: 56, right: 56, top: 44, bottom: 30 },
       tooltip: {
         trigger: "axis",
+        confine: true,
         formatter: (params) => {
           const p = params.find((x) => x.seriesName === "Faixa P10–P90");
           const med = params.find((x) => x.seriesName === "Mediana de chuva");
@@ -82,7 +83,7 @@ export async function montarSerieAnualClima(elId, notaElId) {
     inst.setOption({
       textStyle: { color: c.texto, fontFamily: "inherit" },
       grid: { left: 56, right: 56, top: 44, bottom: 30 },
-      tooltip: { trigger: "axis" },
+      tooltip: { trigger: "axis", confine: true },
       legend: { data: ["Precipitação total (mm)", "Temperatura média (°C)"], textStyle: { color: c.textoSuave }, top: 0 },
       xAxis: { type: "category", data: serie.map((d) => d.ano), axisLine: { lineStyle: { color: c.borda } } },
       yAxis: [
