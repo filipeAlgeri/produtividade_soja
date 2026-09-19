@@ -91,6 +91,21 @@ function ativarGuardaDeZoom(el) {
   }, { capture: true });
 }
 
+const LARGURA_MOBILE = 700; // mesmo corte de .grafico.grande em global.css
+
+/** Em telas estreitas, o tooltip seguindo o dedo some pela borda do mapa
+ *  (touch não tem "hover" pra reposicionar antes de tocar, então ele nasce
+ *  perto da borda tocada e o confine empurra o conteúdo, cortando texto).
+ *  Fixa centralizado no topo do mapa nesse caso; em telas largas, segue o
+ *  cursor normalmente (mouse tem espaço de sobra pra o confine só entrar
+ *  em ação perto das bordas). */
+function posicionarTooltip(point, params, dom, rect, size) {
+  if (window.innerWidth >= LARGURA_MOBILE) return point;
+  const [largura] = size.contentSize;
+  const [larguraMapa] = size.viewSize;
+  return [Math.max(0, (larguraMapa - largura) / 2), 10];
+}
+
 let instancia = null;
 
 /** Mapa coroplético de UM ano/métrica, para todos os municípios do RS.
@@ -123,6 +138,13 @@ export async function montarMapaMunicipios(elId, cultura, ano, metrica = "rendim
       textStyle: { color: c.texto, fontFamily: "inherit" },
       tooltip: {
         trigger: "item",
+        // Sem isso, em telas estreitas (mobile) o tooltip segue o dedo até a
+        // borda do mapa e é cortado/empurrado pra fora da tela -- confine
+        // trava dentro do container, e position centraliza no topo do mapa
+        // em vez de seguir o toque, que já resolve o problema mesmo sem
+        // confine ter efeito perfeito (ver posicionarTooltip abaixo).
+        confine: true,
+        position: posicionarTooltip,
         formatter: (p) => `${p.name}<br>${METRICAS_MAPA[metrica].rotulo}: ${p.value == null ? "sem dado" : p.value.toLocaleString("pt-BR")}`,
       },
       visualMap: {
