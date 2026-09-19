@@ -31,6 +31,7 @@ export async function montarPrevisao(elId, cultura) {
       grid: { left: 56, right: 24, top: 44, bottom: 30 },
       tooltip: {
         trigger: "axis",
+        confine: true,
         formatter: (params) => {
           const porNome = Object.fromEntries(params.map((p) => [p.seriesName, p.data]));
           const linhas = [`<strong>${params[0].axisValue}</strong>`];

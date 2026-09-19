@@ -18,7 +18,7 @@ export async function montarBacktest(elId, cultura) {
     inst.setOption({
       textStyle: { color: c.texto, fontFamily: "inherit" },
       grid: { left: 56, right: 24, top: 44, bottom: 30 },
-      tooltip: { trigger: "axis", valueFormatter: (v) => `${Math.round(v).toLocaleString("pt-BR")} kg/ha` },
+      tooltip: { trigger: "axis", confine: true, valueFormatter: (v) => `${Math.round(v).toLocaleString("pt-BR")} kg/ha` },
       legend: { data: ["RMSE", "MAE", "Viés"], textStyle: { color: c.textoSuave }, top: 0 },
       xAxis: { type: "category", data: metodos.map((m) => ROTULOS_METODO[m] ?? m), axisLine: { lineStyle: { color: c.borda } } },
       yAxis: { type: "value", name: "kg/ha", splitLine: { lineStyle: { color: c.borda } } },

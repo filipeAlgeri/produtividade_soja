@@ -10,7 +10,7 @@ function baseOpcoes() {
   return {
     textStyle: { color: c.texto, fontFamily: "inherit" },
     grid: { left: 56, right: 56, top: 40, bottom: 60 },
-    tooltip: { trigger: "axis", valueFormatter: (v) => (v == null ? "—" : v.toLocaleString("pt-BR")) },
+    tooltip: { trigger: "axis", confine: true, valueFormatter: (v) => (v == null ? "—" : v.toLocaleString("pt-BR")) },
     dataZoom: [{ type: "inside" }, { type: "slider", height: 18, bottom: 8 }],
     xAxis: { type: "category", axisLine: { lineStyle: { color: c.borda } } },
   };

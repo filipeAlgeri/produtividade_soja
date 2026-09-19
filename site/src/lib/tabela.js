@@ -57,12 +57,13 @@ export async function montarTabelaMunicipios(idTabela, idBusca, cultura) {
   }
 
   cabecalhos.forEach((th, i) => {
+    th.title = "Clique para ordenar";
     th.addEventListener("click", () => {
       const campo = COLUNAS[i].campo;
       ordemAsc = ordemCampo === campo ? !ordemAsc : true;
       ordemCampo = campo;
-      cabecalhos.forEach((h) => h.classList.remove("ordenado"));
-      th.classList.add("ordenado");
+      cabecalhos.forEach((h) => h.classList.remove("ordenado", "asc", "desc"));
+      th.classList.add("ordenado", ordemAsc ? "asc" : "desc");
       desenhar();
     });
   });

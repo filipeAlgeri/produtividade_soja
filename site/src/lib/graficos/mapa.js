@@ -54,6 +54,58 @@ function ehModoEscuro() {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 }
 
+// Sem isso, rolar a página com o cursor sobre o mapa dá zoom em vez de rolar
+// -- muito incômodo em mouse de rolagem livre (a roda gira sem "cliques" e
+// manda muitos eventos de wheel de uma vez, o zoom dispara descontrolado).
+// Mesma convenção do Google Maps/Mapbox: scroll simples rola a página normal;
+// Ctrl/Cmd+scroll (ou pinça no touchpad, que o navegador já reporta com
+// ctrlKey) dá zoom no mapa. O aviso aparece só na primeira tentativa "sem
+// ctrl", pra explicar o comportamento sem poluir a tela depois.
+//
+// O listener vai no PAI de `el` (o `.cartao`), não em `el`: o zrender (motor
+// do ECharts) registra o próprio listener de wheel exatamente no elemento
+// passado a echarts.init(el) -- se o nosso listener também fosse nesse mesmo
+// nó, a ordem entre os dois dependeria só de quem foi registrado primeiro
+// (echarts.init roda antes), e stopPropagation() não desfaz um handler que já
+// rodou. Num ancestral, a fase de captura garante que a gente vê o evento
+// ANTES dele chegar em `el`/zrender, não importa a ordem de registro.
+function ativarGuardaDeZoom(el) {
+  if (el.dataset.guardaZoom) return;
+  el.dataset.guardaZoom = "1";
+
+  const aviso = document.createElement("div");
+  aviso.className = "aviso-zoom-mapa";
+  aviso.textContent = "Use Ctrl + scroll (ou pinça) para dar zoom no mapa";
+  el.style.position = "relative";
+  el.appendChild(aviso);
+
+  let escondeTimeout = null;
+  const ancestral = el.parentElement ?? el;
+  ancestral.addEventListener("wheel", (e) => {
+    if (!el.contains(e.target) && e.target !== el) return; // só guarda wheel sobre o mapa
+    if (e.ctrlKey || e.metaKey) return; // deixa o ECharts tratar o zoom
+    e.stopPropagation();
+    aviso.classList.add("visivel");
+    clearTimeout(escondeTimeout);
+    escondeTimeout = setTimeout(() => aviso.classList.remove("visivel"), 1400);
+  }, { capture: true });
+}
+
+const LARGURA_MOBILE = 700; // mesmo corte de .grafico.grande em global.css
+
+/** Em telas estreitas, o tooltip seguindo o dedo some pela borda do mapa
+ *  (touch não tem "hover" pra reposicionar antes de tocar, então ele nasce
+ *  perto da borda tocada e o confine empurra o conteúdo, cortando texto).
+ *  Fixa centralizado no topo do mapa nesse caso; em telas largas, segue o
+ *  cursor normalmente (mouse tem espaço de sobra pra o confine só entrar
+ *  em ação perto das bordas). */
+function posicionarTooltip(point, params, dom, rect, size) {
+  if (window.innerWidth >= LARGURA_MOBILE) return point;
+  const [largura] = size.contentSize;
+  const [larguraMapa] = size.viewSize;
+  return [Math.max(0, (larguraMapa - largura) / 2), 10];
+}
+
 let instancia = null;
 
 /** Mapa coroplético de UM ano/métrica, para todos os municípios do RS.
@@ -80,11 +132,19 @@ export async function montarMapaMunicipios(elId, cultura, ano, metrica = "rendim
     const max = valores.length ? Math.max(...valores) : 1;
 
     if (!instancia) instancia = echarts.init(el);
+    ativarGuardaDeZoom(el);
 
     instancia.setOption({
       textStyle: { color: c.texto, fontFamily: "inherit" },
       tooltip: {
         trigger: "item",
+        // Sem isso, em telas estreitas (mobile) o tooltip segue o dedo até a
+        // borda do mapa e é cortado/empurrado pra fora da tela -- confine
+        // trava dentro do container, e position centraliza no topo do mapa
+        // em vez de seguir o toque, que já resolve o problema mesmo sem
+        // confine ter efeito perfeito (ver posicionarTooltip abaixo).
+        confine: true,
+        position: posicionarTooltip,
         formatter: (p) => `${p.name}<br>${METRICAS_MAPA[metrica].rotulo}: ${p.value == null ? "sem dado" : p.value.toLocaleString("pt-BR")}`,
       },
       visualMap: {
@@ -98,6 +158,7 @@ export async function montarMapaMunicipios(elId, cultura, ano, metrica = "rendim
         type: "map",
         map: NOME_MAPA,
         roam: true,
+        scaleLimit: { min: 1, max: 8 },
         selectedMode: false,
         label: { show: false },
         // areaColor é o preenchimento-padrão de município SEM dado no ano
