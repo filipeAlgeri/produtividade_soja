@@ -1,7 +1,7 @@
 // Mapa coroplético dos municípios do RS (site/CONTRATO.md: geo/municipios_rs.geojson
 // + serie/<cultura>.json). Reaproveita o ECharts já carregado pelo site (sem lib
 // de mapa nova) -- ver base.js para o registro de MapChart/GeoComponent/VisualMap.
-import { echarts, observarRedimensionamento, coresTema } from "./base.js";
+import { echarts, aoMudarTema, observarRedimensionamento, coresTema } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
 import { escolherLinhaSafraCorrente, fmtProb } from "../formato.js";
 
@@ -166,6 +166,7 @@ export async function montarMapaMunicipios(elId, cultura, ano, metrica = "rendim
     const max = valores.length ? Math.max(...valores) : 1;
 
     if (!instancia) instancia = echarts.init(el);
+    aoMudarTema(el, () => montarMapaMunicipios(elId, cultura, ano, metrica, aoClicar));
     ativarGuardaDeZoom(el);
 
     instancia.setOption({

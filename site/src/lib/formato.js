@@ -69,8 +69,8 @@ export const CORES_CULTURA = { soja: "#2c7a3f", milho: "#e08e2a", trigo: "#4c72b
 /** Dentre as linhas de previsão (cada uma com `ano`), a da safra em curso pela
  *  data de hoje; se a projeção não a cobre, a mais próxima à frente; em último
  *  caso, a última -- nunca uma safra já colhida, se houver outra. */
-export function escolherLinhaSafraCorrente(cultura, linhas) {
-  const alvo = anoSafraCorrente(cultura);
+export function escolherLinhaSafraCorrente(cultura, linhas, hoje = new Date()) {
+  const alvo = anoSafraCorrente(cultura, hoje);
   const ordenadas = [...linhas].sort((a, b) => a.ano - b.ano);
   return ordenadas.find((d) => d.ano === alvo)
     ?? ordenadas.find((d) => d.ano > alvo)

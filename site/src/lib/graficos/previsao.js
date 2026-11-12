@@ -1,4 +1,4 @@
-import { echarts, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
+import { echarts, iniciar, aoMudarTema, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
 import { anoSafra, rotuloSafra } from "../formato.js";
 
@@ -26,7 +26,8 @@ export async function montarPrevisao(elId, cultura) {
 
     const c = coresTema();
     const cor = CORES_CULTURA[cultura];
-    const inst = echarts.init(el);
+    const inst = iniciar(el);
+    aoMudarTema(el, () => montarPrevisao(elId, cultura));
     inst.setOption({
       textStyle: { color: c.texto, fontFamily: "inherit" },
       grid: { left: 56, right: 24, top: 44, bottom: 30 },

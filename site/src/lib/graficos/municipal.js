@@ -1,4 +1,4 @@
-import { echarts, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
+import { echarts, aoMudarTema, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
 import { anoSafra, rotuloSafra } from "../formato.js";
 
@@ -31,6 +31,7 @@ export async function montarSerieMunicipal(elId, cultura, codigo) {
     const serie = serieCompleta.filter((d) => d.codigo === Number(codigo)).sort((a, b) => a.ano - b.ano);
     const c = coresTema();
     if (!instancia) instancia = echarts.init(el);
+    aoMudarTema(el, () => montarSerieMunicipal(elId, cultura, codigo));
 
     if (serie.length === 0) {
       instancia.setOption({ title: { text: "Sem dados para este município.", left: "center", top: "middle", textStyle: { color: c.textoSuave, fontSize: 14 } } }, true);

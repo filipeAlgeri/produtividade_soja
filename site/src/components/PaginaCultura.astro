@@ -1,5 +1,7 @@
 ---
 import { periodoHistorico } from "../lib/periodo";
+import { lerDado } from "../lib/dadosBuild";
+import { fmtInt, fmtMilhoes, anoSafra, CORES_CULTURA } from "../lib/formato.js";
 const periodo = periodoHistorico();
 interface Props {
   slug: "soja" | "milho" | "trigo";
@@ -27,6 +29,11 @@ const INFO: Record<string, { nome: string; janela: string; risco: string; area: 
   },
 };
 const info = INFO[slug];
+
+// "Números do último ano" no HTML do build (não muda entre visitas).
+const estadual = lerDado<any[]>(`estadual/${slug}.json`);
+const ultimo = estadual?.at(-1) ?? null;
+const cor = CORES_CULTURA[slug];
 ---
 
 <section class="bloco">
@@ -35,8 +42,25 @@ const info = INFO[slug];
   </div>
 </section>
 
-<section class="bloco grade-culturas" id="numeros-recentes" aria-label="Números do último ano disponível">
-  <div class="cartao"><p class="carregando">Carregando números recentes…</p></div>
+<section class="bloco grade-culturas" id="numeros-recentes" aria-label="Números do último ano disponível" data-pronto={ultimo ? "1" : undefined}>
+  {ultimo ? (
+    <>
+      <div class="card-cultura" style={`--cor-linha:${cor}`}>
+        <p class="rotulo">Área colhida · safra {anoSafra(slug, ultimo.ano)}</p>
+        <p class="numero">{fmtMilhoes(ultimo.area_colhida_ha)} <small>ha</small></p>
+      </div>
+      <div class="card-cultura" style={`--cor-linha:${cor}`}>
+        <p class="rotulo">Produção · safra {anoSafra(slug, ultimo.ano)}</p>
+        <p class="numero">{fmtMilhoes(ultimo.producao_t)} <small>t</small></p>
+      </div>
+      <div class="card-cultura" style={`--cor-linha:${cor}`}>
+        <p class="rotulo">Rendimento médio · safra {anoSafra(slug, ultimo.ano)}</p>
+        <p class="numero">{fmtInt(ultimo.rendimento_kg_ha)} <small>kg/ha</small></p>
+      </div>
+    </>
+  ) : (
+    <div class="cartao"><p class="carregando">Carregando números recentes…</p></div>
+  )}
 </section>
 
 <section class="bloco">
@@ -64,6 +88,7 @@ const info = INFO[slug];
   <div class="controles">
     <label for="seletor-municipio">Município</label>
     <select id="seletor-municipio"><option>Carregando…</option></select>
+    <button type="button" class="botao" id="csv-municipio">Baixar dados do município (CSV)</button>
   </div>
   <div class="previsao-municipio" id="previsao-municipio" aria-live="polite"></div>
   <div class="cartao"><div class="grafico" id="grafico-serie-municipal"></div></div>
@@ -93,6 +118,8 @@ const info = INFO[slug];
   <div class="controles">
     <label for="busca-municipio">Buscar</label>
     <input type="search" id="busca-municipio" placeholder="nome do município…" />
+    <button type="button" class="botao" id="csv-tabela">Baixar esta tabela (CSV)</button>
+    <button type="button" class="botao" id="csv-serie-completa">Série completa + previsões (CSV)</button>
   </div>
   <div class="tabela-caixa">
     <table class="tabela-dados" id="tabela-municipios">
@@ -121,6 +148,7 @@ const info = INFO[slug];
   import { montarTabelaMunicipios } from "../lib/tabela.js";
   import { buscarJSON } from "../lib/dados.js";
   import { quandoVisivel } from "../lib/visivel.js";
+  import { baixarCSV, colunasSerie, colunasPrevisao } from "../lib/csv.js";
   import {
     fmtInt, fmtMilhoes, fmtProb, CORES_CULTURA, anoSafra, rotuloSafra, textoFaixa,
     escolherLinhaSafraCorrente,
@@ -135,6 +163,7 @@ const info = INFO[slug];
 
   async function montarNumerosRecentes() {
     const el = document.getElementById("numeros-recentes");
+    if (el.dataset.pronto) return; // já veio renderizado do build
     try {
       const serie = await buscarJSON(`/data/estadual/${cultura}.json`);
       const ultimo = serie[serie.length - 1];
@@ -275,5 +304,35 @@ const info = INFO[slug];
 
   // ------------------------------------------------------------------ tabela
   quandoVisivel(document.getElementById("tabela-municipios"), () =>
-    montarTabelaMunicipios("tabela-municipios", "busca-municipio", cultura, irParaMunicipio));
+    montarTabelaMunicipios("tabela-municipios", "busca-municipio", cultura, irParaMunicipio, "csv-tabela"));
+
+  // --------------------------------------------------------------------- CSV
+  async function nomesPorCodigo() {
+    const municipios = await buscarJSON("/data/municipios.json");
+    return new Map(municipios.map((m) => [m.codigo, m.nome]));
+  }
+  const slugNome = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+
+  document.getElementById("csv-municipio").addEventListener("click", async () => {
+    const codigo = Number(seletor.value);
+    if (!codigo) return;
+    const [nomes, serie, previsao] = await Promise.all([
+      nomesPorCodigo(), buscarSerieMunicipal(cultura), buscarPrevisaoMunicipio(cultura, codigo),
+    ]);
+    const hist = serie.filter((d) => d.codigo === codigo).sort((a, b) => a.ano - b.ano);
+    const nome = slugNome(nomes.get(codigo) ?? String(codigo));
+    // histórico e previsão num arquivo só: colunas da série + da previsão, cada
+    // linha preenche as suas (safras futuras só têm as de previsão)
+    const colunas = [...colunasSerie(cultura, nomes), ...colunasPrevisao(cultura, nomes).slice(3)];
+    baixarCSV(`${cultura}_${nome}.csv`, colunas, [...hist, ...previsao.filter((p) => !hist.some((h) => h.ano === p.ano))]);
+  });
+
+  document.getElementById("csv-serie-completa").addEventListener("click", async () => {
+    const [nomes, serie, { municipal }] = await Promise.all([
+      nomesPorCodigo(), buscarSerieMunicipal(cultura), buscarJSON(`/data/previsoes/${cultura}.json`),
+    ]);
+    const colunas = [...colunasSerie(cultura, nomes), ...colunasPrevisao(cultura, nomes).slice(3)];
+    const ordem = (a, b) => (nomes.get(a.codigo) ?? "").localeCompare(nomes.get(b.codigo) ?? "", "pt-BR") || a.ano - b.ano;
+    baixarCSV(`${cultura}_todos_municipios.csv`, colunas, [...serie, ...municipal].sort(ordem));
+  });
 </script>

@@ -2,6 +2,7 @@
 // + municipios.json). Sem framework -- ~450 linhas não precisa de virtualização.
 import { buscarJSON } from "./dados.js";
 import { fmtInt, fmtNum, fmtMoeda, anoSafra } from "./formato.js";
+import { baixarCSV } from "./csv.js";
 
 // Definido em montarTabelaMunicipios -- o rótulo de safra depende da cultura.
 let culturaAtual = "soja";
@@ -36,7 +37,7 @@ function linhasMaisRecentes(serie, municipios) {
 }
 
 /** `aoClicar(codigo)`, se dado, é chamado ao clicar numa linha (ou Enter nela). */
-export async function montarTabelaMunicipios(idTabela, idBusca, cultura, aoClicar = null) {
+export async function montarTabelaMunicipios(idTabela, idBusca, cultura, aoClicar = null, idBotaoCSV = null) {
   culturaAtual = cultura;
   const tabela = document.getElementById(idTabela);
   const corpo = tabela.querySelector("tbody");
@@ -44,12 +45,14 @@ export async function montarTabelaMunicipios(idTabela, idBusca, cultura, aoClica
   const campoBusca = document.getElementById(idBusca);
 
   let linhas = [];
+  let visiveis = []; // o que está na tela agora (filtro + ordem) -- é o que o CSV exporta
   let ordemCampo = "nome";
   let ordemAsc = true;
 
   function desenhar() {
     const termo = normalizar(campoBusca.value || "");
     const filtradas = linhas.filter((l) => normalizar(l.nome).includes(termo));
+    visiveis = filtradas;
     filtradas.sort((a, b) => {
       const va = a[ordemCampo], vb = b[ordemCampo];
       if (va == null) return 1;
@@ -74,6 +77,19 @@ export async function montarTabelaMunicipios(idTabela, idBusca, cultura, aoClica
     });
   });
   campoBusca.addEventListener("input", desenhar);
+  if (idBotaoCSV) {
+    document.getElementById(idBotaoCSV)?.addEventListener("click", () => {
+      const colunas = COLUNAS.map((c) => ({
+        rotulo: c.campo === "valor_producao_nominal_mil_rs" ? "Valor da produção (R$ nominais)" : c.rotulo,
+        valor: (l) => (c.campo === "ano" ? anoSafra(cultura, l.ano)
+          : c.campo === "valor_producao_nominal_mil_rs" ? (l[c.campo] == null ? null : l[c.campo] * 1000)
+          : l[c.campo]),
+      }));
+      baixarCSV(`${cultura}_municipios_ultima_safra.csv`, [
+        colunas[0], { rotulo: "Código IBGE", valor: (l) => l.codigo }, ...colunas.slice(1),
+      ], visiveis);
+    });
+  }
   if (aoClicar) {
     const acionar = (e) => {
       const tr = e.target.closest("tr[data-codigo]");

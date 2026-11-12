@@ -1,4 +1,4 @@
-import { echarts, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
+import { echarts, iniciar, aoMudarTema, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
 import { anoSafra, rotuloSafra, fmtNum } from "../formato.js";
 
@@ -30,7 +30,8 @@ export async function montarBacktest(elId, cultura, idResumo) {
         .map((m) => [m, mediaAbs(m)])
         .filter(([, v]) => v != null)
         .map(([m, v]) => `${ROTULOS_METODO[m].toLowerCase()}: <strong>${fmtNum(v, 1)}%</strong>`);
-      if (partes.length) {
+      if (partes.length && !resumo.dataset.preenchido) {
+        resumo.dataset.preenchido = "1";
         resumo.insertAdjacentHTML("beforeend",
           ` Erro médio (para mais ou para menos), safras ${anoSafra(cultura, anos[0])} a ${anoSafra(cultura, anos.at(-1))} — ${partes.join(" · ")}.`);
       }
@@ -38,7 +39,8 @@ export async function montarBacktest(elId, cultura, idResumo) {
 
     const c = coresTema();
     const cor = CORES_CULTURA[cultura];
-    const inst = echarts.init(el);
+    const inst = iniciar(el);
+    aoMudarTema(el, () => montarBacktest(elId, cultura, idResumo));
     const fmtPct = (v) => (v == null ? "—" : `${v > 0 ? "+" : ""}${fmtNum(v, 1)}%`);
     inst.setOption({
       textStyle: { color: c.texto, fontFamily: "inherit" },
@@ -99,7 +101,8 @@ export async function montarCalibracao(elId, cultura, idResumo) {
     const c = coresTema();
     const cor = CORES_CULTURA[cultura];
     const categorias = linhas.map((d) => anoSafra(cultura, d.ano));
-    const inst = echarts.init(el);
+    const inst = iniciar(el);
+    aoMudarTema(el, () => montarCalibracao(elId, cultura, idResumo));
     const fmt = (v) => `${Math.round(v).toLocaleString("pt-BR")} kg/ha`;
     inst.setOption({
       textStyle: { color: c.texto, fontFamily: "inherit" },

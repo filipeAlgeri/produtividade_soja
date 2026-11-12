@@ -1,4 +1,4 @@
-import { echarts, observarRedimensionamento, coresTema } from "./base.js";
+import { echarts, iniciar, aoMudarTema, observarRedimensionamento, coresTema } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
 
 const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
@@ -10,7 +10,8 @@ export async function montarClimatologia(elId) {
   try {
     const { climatologia_mensal: clima, ano_inicio_climatologia: anoInicio } = await buscarJSON("/data/clima/estadual.json");
     const c = coresTema();
-    const inst = echarts.init(el);
+    const inst = iniciar(el);
+    aoMudarTema(el, () => montarClimatologia(elId));
     inst.setOption({
       textStyle: { color: c.texto, fontFamily: "inherit" },
       grid: { left: 56, right: 56, top: 44, bottom: 30 },
@@ -79,7 +80,8 @@ export async function montarSerieAnualClima(elId, notaElId) {
       if (notaEl) notaEl.textContent = `Precipitação total e temperatura média do estado, ${serie[0].ano}–${serie[serie.length - 1].ano}.`;
     }
     const c = coresTema();
-    const inst = echarts.init(el);
+    const inst = iniciar(el);
+    aoMudarTema(el, () => montarSerieAnualClima(elId, notaElId));
     inst.setOption({
       textStyle: { color: c.texto, fontFamily: "inherit" },
       grid: { left: 56, right: 56, top: 44, bottom: 30 },

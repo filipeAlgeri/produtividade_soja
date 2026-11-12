@@ -2,6 +2,14 @@
 import { periodoHistorico } from "../lib/periodo";
 const periodo = periodoHistorico();
 import Base from "../layouts/Base.astro";
+import { lerDado } from "../lib/dadosBuild";
+import { cardsPrevisao, CULTURAS } from "../lib/cardsPrevisao.js";
+
+// Cards renderizados no build com a safra em curso na data do build; o
+// script abaixo só refaz se a safra em curso mudou desde então.
+const meta = lerDado("meta.json");
+const previsoes = CULTURAS.map((c) => lerDado(`previsoes/${c}.json`));
+const htmlCards = meta && previsoes.every(Boolean) ? cardsPrevisao(meta, previsoes) : null;
 ---
 <Base titulo="Início">
   <div class="envolucro">
@@ -14,8 +22,8 @@ import Base from "../layouts/Base.astro";
       </p>
     </div>
 
-    <section class="bloco grade-culturas" id="cards-culturas" aria-label="Resumo por cultura">
-      <p class="carregando">Carregando previsões…</p>
+    <section class="bloco grade-culturas" id="cards-culturas" data-anos={htmlCards ? htmlCards.anos.join(",") : ""} aria-label="Resumo por cultura">
+      {htmlCards ? <Fragment set:html={htmlCards.html} /> : <p class="carregando">Carregando previsões…</p>}
     </section>
 
     <section class="bloco">
@@ -41,38 +49,27 @@ import Base from "../layouts/Base.astro";
 
 <script>
   import { buscarJSON } from "../lib/dados.js";
-  import { fmtInt, fmtProb, NOMES_CULTURA, CORES_CULTURA, rotuloSafra, anoSafra, textoFaixa, escolherLinhaSafraCorrente } from "../lib/formato.js";
+  import { anoSafraCorrente } from "../lib/formato.js";
+  import { cardsPrevisao, CULTURAS } from "../lib/cardsPrevisao.js";
 
-  const CULTURAS = ["soja", "milho", "trigo"];
-
-  async function montar() {
+  // Os cards já vêm no HTML (build). Só busca e refaz se: (a) o build não
+  // tinha os dados, ou (b) a safra em curso hoje é outra que a do build
+  // -- ex.: deploy em junho, visita em agosto (virada da safra de verão).
+  async function atualizarSeNecessario() {
     const container = document.getElementById("cards-culturas");
+    const anosBuild = container.dataset.anos;
+    const anosHoje = CULTURAS.map((c) => anoSafraCorrente(c)).join(",");
+    if (anosBuild === anosHoje) return;
     try {
-      const [meta, ...dados] = await Promise.all([
+      const [meta, ...previsoes] = await Promise.all([
         buscarJSON("/data/meta.json"),
         ...CULTURAS.map((c) => buscarJSON(`/data/previsoes/${c}.json`)),
       ]);
-      container.innerHTML = CULTURAS.map((c, i) => {
-        const prev = escolherLinhaSafraCorrente(c, dados[i].estadual);
-        const ultimoObs = meta?.anos_historico?.max;
-        const base = ultimoObs ? `Projeção com dados até a safra ${anoSafra(c, ultimoObs)}.` : "";
-        const cor = CORES_CULTURA[c];
-        return `
-          <a class="card-cultura" href="/culturas/${c}" style="--cor-linha:${cor}">
-            <p class="rotulo">Previsão · ${rotuloSafra(c, prev.ano)}</p>
-            <h3>${NOMES_CULTURA[c]}</h3>
-            <p class="numero">${fmtInt(prev.rend_ponderado_p50)} <small>kg/ha</small></p>
-            <p class="legenda" style="margin:0;color:var(--cor-texto-suave);font-size:0.85rem">
-              ${textoFaixa(prev.rend_ponderado_p10, prev.rend_ponderado_p90)}.
-              ${prev.prob_quebra_20 != null ? `Chance de quebra (mais de 20% abaixo disso): <strong>${fmtProb(prev.prob_quebra_20)}</strong>.` : ""}
-              ${base}
-            </p>
-          </a>`;
-      }).join("");
+      container.innerHTML = cardsPrevisao(meta, previsoes).html;
     } catch (erro) {
       console.error(erro);
-      container.innerHTML = `<p class="carregando">Não foi possível carregar as previsões agora.</p>`;
+      if (!anosBuild) container.innerHTML = `<p class="carregando">Não foi possível carregar as previsões agora.</p>`;
     }
   }
-  montar();
+  atualizarSeNecessario();
 </script>
