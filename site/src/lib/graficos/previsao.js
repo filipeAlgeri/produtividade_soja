@@ -1,6 +1,7 @@
 import { echarts, iniciar, aoMudarTema, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
-import { anoSafra, rotuloSafra } from "../formato.js";
+import { anoSafra, rotuloSafra, fmtInt, fmtNum, fmtProb, textoFaixa } from "../formato.js";
+import { fmtData } from "../previsaoAtual.js";
 
 /** Rendimento histórico + previsão P10/P50/P90 dos próximos anos, num só
  *  gráfico -- o P50 e a faixa "nascem" exatamente no último ano observado,
@@ -24,6 +25,10 @@ export async function montarPrevisao(elId, cultura) {
     const p90 = anos.map((a) => (a === ultimoAnoHist ? ultimoRendHist : acha(previsao.estadual, a)?.rend_ponderado_p90 ?? null));
     const faixa = anos.map((_, i) => (p90[i] == null || p10[i] == null ? null : p90[i] - p10[i]));
 
+    // previsão atualizada com o clima observado (nowcast), se houver
+    const linhaNc = previsao.nowcast?.estadual?.[0];
+    const nc = linhaNc ? { ano: linhaNc.ano, linha: linhaNc, corte: previsao.nowcast.corte } : null;
+
     const c = coresTema();
     const cor = CORES_CULTURA[cultura];
     const inst = iniciar(el);
@@ -43,10 +48,14 @@ export async function montarPrevisao(elId, cultura) {
           if (p10[i] != null && p90[i] != null && anos[i] !== ultimoAnoHist) {
             linhas.push(`8 de cada 10 cenários: ${Math.round(p10[i]).toLocaleString("pt-BR")}–${Math.round(p90[i]).toLocaleString("pt-BR")} kg/ha`);
           }
+          if (nc && anos[i] === nc.ano) {
+            linhas.push(`<strong>Atualizada (clima até ${fmtData(nc.corte)})</strong>: ${fmtInt(nc.linha.rend_ponderado_p50)} kg/ha`,
+              `faixa ${fmtInt(nc.linha.rend_ponderado_p10)}–${fmtInt(nc.linha.rend_ponderado_p90)} kg/ha`);
+          }
           return linhas.join("<br/>");
         },
       },
-      legend: { data: ["Histórico", "Previsão (P50)", "Faixa P10–P90"], formatter: (n) => ({ "Previsão (P50)": "Mais provável", "Faixa P10–P90": "8 em 10 cenários" }[n] ?? "Observado"), textStyle: { color: c.textoSuave }, top: 0 },
+      legend: { data: ["Histórico", "Previsão (P50)", "Faixa P10–P90", ...(nc ? ["Atualizada"] : [])], formatter: (n) => ({ "Previsão (P50)": "Mais provável", "Faixa P10–P90": "8 em 10 cenários", "Atualizada": `Atualizada (clima até ${fmtData(nc.corte)})` }[n] ?? "Observado"), textStyle: { color: c.textoSuave }, top: 0 },
       xAxis: { type: "category", data: anos.map((a) => anoSafra(cultura, a)), axisLine: { lineStyle: { color: c.borda } } },
       yAxis: { type: "value", name: "kg/ha", splitLine: { lineStyle: { color: c.borda } } },
       series: [
@@ -58,10 +67,50 @@ export async function montarPrevisao(elId, cultura) {
         },
         { name: "Histórico", type: "line", data: historico, lineStyle: { color: cor, width: 2.5 }, itemStyle: { color: cor } },
         { name: "Previsão (P50)", type: "line", data: p50, lineStyle: { color: cor, width: 2.5, type: "dashed" }, itemStyle: { color: cor } },
+        ...(nc ? [{
+          name: "Atualizada", type: "scatter", symbol: "diamond", symbolSize: 14, z: 5,
+          data: anos.map((a) => (a === nc.ano ? nc.linha.rend_ponderado_p50 : null)),
+          itemStyle: { color: c.texto, borderColor: cor, borderWidth: 2 },
+        }] : []),
       ],
     });
     observarRedimensionamento(inst, el);
   } catch (erro) {
     mostrarErro(el, erro);
+  }
+}
+
+/** Bloco de texto "Atualizada com o clima já observado" (nowcast), com o
+ *  ganho medido em safras passadas no mesmo ponto do calendário. Remove o
+ *  container se não houver atualização para esta cultura. */
+export async function montarAtualizacao(idContainer, cultura) {
+  const el = document.getElementById(idContainer);
+  try {
+    const { nowcast: nc } = await buscarJSON(`/data/previsoes/${cultura}.json`);
+    const l = nc?.estadual?.[0];
+    if (!l) {
+      el.remove();
+      return;
+    }
+    const bt = Object.fromEntries((nc.backtest?.por_metodo ?? []).map((d) => [d.metodo, d]));
+    const ganho = bt.nowcast && bt.climatologia
+      ? `Em ${bt.nowcast.anos} safras passadas, atualizar a previsão no mesmo ponto do calendário reduziu o erro
+         médio do número mais provável de ${fmtNum(bt.climatologia.erro_abs_p50_pct, 0)}% para
+         ${fmtNum(bt.nowcast.erro_abs_p50_pct, 0)}%, e a faixa acertou ${Math.round(100 * bt.nowcast.cobertura)}% das safras
+         (sem atualizar: ${Math.round(100 * bt.climatologia.cobertura)}%). A maior parte da incerteza que sobra vem
+         do próprio modelo, não do clima.`
+      : "";
+    el.innerHTML = `
+      <div class="aviso">
+        <strong>Atualizada com o clima já observado</strong> (dados de satélite/reanálise da NASA POWER até
+        ${fmtData(nc.corte)}, ${Math.round(100 * nc.fracao_observada)}% do período da safra):
+        ${rotuloSafra(cultura, l.ano).toLowerCase()} — mais provável <strong>${fmtInt(l.rend_ponderado_p50)} kg/ha</strong>.
+        ${textoFaixa(l.rend_ponderado_p10, l.rend_ponderado_p90)}.
+        ${l.prob_quebra_20 != null ? `Chance de quebra (&gt;20% abaixo do mais provável): ${fmtProb(l.prob_quebra_20)}.` : ""}
+        ${ganho}
+      </div>`;
+  } catch (erro) {
+    console.error(erro);
+    el.remove();
   }
 }

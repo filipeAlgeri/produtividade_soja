@@ -159,6 +159,15 @@ anos_razao, por_ano: [{ano, conab_kg_ha, equivalente_sidra_kg_ha, p10, p50, p90,
 dentro_p10_p90, erro_p50_pct}]}`. O rendimento da CONAB é levado à escala do
 SIDRA pela razão média SIDRA/CONAB dos últimos 10 anos com as duas fontes.
 
+`nowcast` (opcional, v1.3.0, no nível de cima do JSON, ao lado de
+`estadual`): previsão **durante a safra** com o clima já observado
+(`pipeline/nowcast.py`, clima NASA POWER) — `{corte, fracao_observada, modo,
+estadual: [...mesmos campos de estadual...], municipal: [...],
+backtest: {corte_mes_dia, por_metodo: [{metodo: "climatologia"|"nowcast", anos,
+erro_abs_p50_pct, cobertura, crps_rel_pct}]}}`. Só existe quando o pipeline
+gerou `nowcast_estadual.csv` para a safra em curso; o site mostra a data de
+corte junto.
+
 `cobertura_municipal_media` é a mesma conta no nível do município (fração
 dos municípios com o colhido dentro da própria faixa, média entre as safras).
 

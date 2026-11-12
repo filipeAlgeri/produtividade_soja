@@ -3,7 +3,8 @@
 // de mapa nova) -- ver base.js para o registro de MapChart/GeoComponent/VisualMap.
 import { echarts, aoMudarTema, observarRedimensionamento, coresTema } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
-import { escolherLinhaSafraCorrente, fmtProb } from "../formato.js";
+import { fmtProb } from "../formato.js";
+import { previsaoMunicipalAtual } from "../previsaoAtual.js";
 
 const NOME_MAPA = "RS-municipios";
 let malhaRegistrada = null;
@@ -40,12 +41,11 @@ export const METRICAS_MAPA = {
 
 /** Linhas {codigo, valor} do mapa para uma métrica de previsão (safra em curso). */
 async function linhasPrevisao(cultura, campo) {
-  const { municipal } = await buscarJSON(`/data/previsoes/${cultura}.json`);
-  const anos = [...new Set(municipal.map((d) => d.ano))].map((ano) => ({ ano }));
-  const { ano } = escolherLinhaSafraCorrente(cultura, anos);
+  const previsoes = await buscarJSON(`/data/previsoes/${cultura}.json`);
+  const { ano, linhas, nowcast } = previsaoMunicipalAtual(cultura, previsoes);
   return {
-    ano,
-    linhas: municipal.filter((d) => d.ano === ano && d[campo] != null).map((d) => ({ codigo: d.codigo, valor: d[campo] })),
+    ano, nowcast,
+    linhas: linhas.filter((d) => d[campo] != null).map((d) => ({ codigo: d.codigo, valor: d[campo] })),
   };
 }
 
@@ -216,7 +216,7 @@ export async function montarMapaMunicipios(elId, cultura, ano, metrica = "rendim
       });
     }
     observarRedimensionamento(instancia, el);
-    return { anoPrevisao: fonte.ano ?? null };
+    return { anoPrevisao: fonte.ano ?? null, nowcast: fonte.nowcast ?? null };
   } catch (erro) {
     mostrarErro(el, erro);
   }

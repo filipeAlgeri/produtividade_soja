@@ -344,3 +344,5 @@ table.tabela-dados tbody tr.clicavel:focus-visible { outline: 2px solid var(--co
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 1.5rem;
 }
+
+.bloco-curto { margin-top: 0.75rem; }

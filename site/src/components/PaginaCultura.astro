@@ -149,9 +149,9 @@ const cor = CORES_CULTURA[slug];
   import { buscarJSON } from "../lib/dados.js";
   import { quandoVisivel } from "../lib/visivel.js";
   import { baixarCSV, colunasSerie, colunasPrevisao } from "../lib/csv.js";
+  import { previsaoMunicipalAtual, rotuloAtualizacao } from "../lib/previsaoAtual.js";
   import {
     fmtInt, fmtMilhoes, fmtProb, CORES_CULTURA, anoSafra, rotuloSafra, textoFaixa,
-    escolherLinhaSafraCorrente,
   } from "../lib/formato.js";
 
   const cultura = window.__CULTURA__;
@@ -198,14 +198,16 @@ const cor = CORES_CULTURA[slug];
   async function mostrarPrevisaoMunicipio(codigo) {
     const el = document.getElementById("previsao-municipio");
     try {
-      const linhas = await buscarPrevisaoMunicipio(cultura, codigo);
-      if (!linhas.length) {
+      const previsoes = await buscarJSON(`/data/previsoes/${cultura}.json`);
+      const atual = previsaoMunicipalAtual(cultura, previsoes);
+      const p = atual.linhas.find((d) => d.codigo === Number(codigo));
+      if (!p) {
         el.innerHTML = `<span>Sem previsão para este município (série curta demais no histórico).</span>`;
         return;
       }
-      const p = escolherLinhaSafraCorrente(cultura, linhas);
+      const atualizacao = atual.nowcast ? ` <small>(${rotuloAtualizacao(atual.nowcast)})</small>` : "";
       el.innerHTML = `
-        <span>Previsão · ${rotuloSafra(cultura, p.ano)}: <span class="numero">${fmtInt(p.rend_p50)}</span> kg/ha</span>
+        <span>Previsão · ${rotuloSafra(cultura, p.ano)}${atualizacao}: <span class="numero">${fmtInt(p.rend_p50)}</span> kg/ha</span>
         <span>${textoFaixa(p.rend_p10, p.rend_p90)}</span>
         ${p.prob_quebra_20 != null ? `<span>Chance de quebra (&gt;20% abaixo do mais provável): <strong>${fmtProb(p.prob_quebra_20)}</strong></span>` : ""}`;
     } catch (erro) {
@@ -289,7 +291,7 @@ const cor = CORES_CULTURA[slug];
         seletorAno.disabled = ehPrevisao;
         const r = await montarMapaMunicipios("mapa-municipios", cultura, seletorAno.value, seletorMetrica.value, irParaMunicipio);
         legenda.textContent = ehPrevisao && r?.anoPrevisao
-          ? `Previsão para a ${rotuloSafra(cultura, r.anoPrevisao).toLowerCase()}, por município. Clique num município para ver a faixa de incerteza dele.${coberturaMunicipal}`
+          ? `Previsão para a ${rotuloSafra(cultura, r.anoPrevisao).toLowerCase()}${r.nowcast ? ` (${rotuloAtualizacao(r.nowcast)})` : ""}, por município. Clique num município para ver a faixa de incerteza dele.${coberturaMunicipal}`
           : legendaPadrao;
       };
       seletorAno.addEventListener("change", redesenhar);

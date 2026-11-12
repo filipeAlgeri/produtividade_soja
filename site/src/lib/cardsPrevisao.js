@@ -2,9 +2,9 @@
 // safra em curso mudou desde o build, no navegador. Mesma função nos dois
 // lados para o HTML não divergir.
 import {
-  fmtInt, fmtProb, NOMES_CULTURA, CORES_CULTURA, rotuloSafra, anoSafra, textoFaixa,
-  escolherLinhaSafraCorrente, anoSafraCorrente,
+  fmtInt, fmtProb, NOMES_CULTURA, CORES_CULTURA, rotuloSafra, anoSafra, textoFaixa, anoSafraCorrente,
 } from "./formato.js";
+import { previsaoEstadualAtual, rotuloAtualizacao } from "./previsaoAtual.js";
 
 export const CULTURAS = ["soja", "milho", "trigo"];
 
@@ -13,8 +13,10 @@ export const CULTURAS = ["soja", "milho", "trigo"];
 export function cardsPrevisao(meta, previsoes, hoje = new Date()) {
   const ultimoObs = meta?.anos_historico?.max;
   const html = CULTURAS.map((c, i) => {
-    const prev = escolherLinhaSafraCorrente(c, previsoes[i].estadual, hoje);
-    const base = ultimoObs ? `Projeção com dados até a safra ${anoSafra(c, ultimoObs)}.` : "";
+    const { linha: prev, nowcast } = previsaoEstadualAtual(c, previsoes[i], hoje);
+    const base = nowcast
+      ? `Previsão ${rotuloAtualizacao(nowcast)}.`
+      : ultimoObs ? `Projeção com dados até a safra ${anoSafra(c, ultimoObs)}.` : "";
     const quebra = prev.prob_quebra_20 != null
       ? `Chance de quebra (mais de 20% abaixo disso): <strong>${fmtProb(prev.prob_quebra_20)}</strong>.`
       : "";

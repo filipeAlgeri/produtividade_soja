@@ -175,6 +175,42 @@ Adotado na soja. **No milho o mesmo teste reprovou o joelho** (ver
 `RELATORIO_milho.md`) e no trigo ele não ajuda — ficam com a tendência linear.
 O site mostra essa conferência em "Previsões que já dá para conferir".
 
+### Previsão durante a safra (nowcast, `pipeline/nowcast.py`)
+
+A projeção sorteia o clima da safra inteira. Durante a safra, cada cenário
+passa a ser *clima observado até a data de corte + restante copiado de um ano
+histórico*, com as mesmas funções da etapa 6. O INMET não serve (consolida só
+no ano seguinte); a fonte é a **NASA POWER** diária nos pontos das estações.
+
+Validação da fonte (mesmos município-safras, backtest 2017–2024, erro na
+produção estadual com a safra inteira observada):
+
+| | INMET | Modelo treinado na NASA | NASA traduzida → modelo INMET | Clima sorteado |
+|---|---|---|---|---|
+| Soja | 10,8 % | 18,6 % | 14,9 % | 35,0 % |
+| Milho | 20,5 % | 22,5 % | 22,8 % | 42,4 % |
+| Trigo | 17,5 % | 17,3 % | — | — |
+
+Daí os modos: trigo usa o modelo treinado na NASA; soja e milho, o modelo do
+INMET com as variáveis da NASA convertidas por regressão **por estação**
+(ajustada só com safras anteriores).
+
+Backtest do nowcast (12 safras, 2013–2024, cada uma treinada só com as
+anteriores), contra o mesmo Monte Carlo com clima sorteado:
+
+| Cultura (corte) | Erro do P50 | Cobertura P10–P90 | CRPS | Largura da faixa |
+|---|---|---|---|---|
+| Soja (28/02) | 24,9 → **12,8 %** | 67 → 75 % | 19,3 → **9,0 %** | 50 → 23 % |
+| Milho (28/02) | 29,9 → 26,0 % | 58 → 58 % | 23,5 → 17,8 % | 65 → 47 % |
+| Trigo (09/11) | 34,3 → 31,1 % | 67 → 75 % | 24,2 → 21,1 % | 76 → 72 % |
+
+Na soja o ganho é grande justamente nas secas (2021/22: +106 % → +14 %). No
+trigo a faixa quase não estreita mesmo com a safra inteira observada (corte em
+31/12 dá o mesmo resultado): a incerteza que sobra é do modelo (R² *within*
+0,34), não do clima. O site publica a previsão atualizada do trigo 2026 (corte
+09/11/2026: P50 2.413 kg/ha, faixa 1.682–3.064, contra 2.732 da projeção
+climatológica); a de soja e milho fica para quando a janela crítica começar.
+
 ---
 
 ## 4. O que não funcionou

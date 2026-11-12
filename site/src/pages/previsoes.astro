@@ -29,6 +29,7 @@ const REPO = "https://github.com/filipeAlgeri/produtividade_soja/blob/main/relat
         <h2>{c.nome}</h2>
         <p class="legenda">Rendimento médio do estado: observado (linha cheia) e projetado (tracejado + faixa) para as próximas safras.</p>
         <div class="cartao"><div class="grafico" id={`grafico-previsao-${c.slug}`}></div></div>
+        <div class="bloco-curto" id={`atualizacao-${c.slug}`}></div>
 
         <h3>Quanto o modelo errou em safras passadas</h3>
         <p class="legenda" id={`resumo-backtest-${c.slug}`}>
@@ -61,11 +62,12 @@ const REPO = "https://github.com/filipeAlgeri/produtividade_soja/blob/main/relat
 </Base>
 
 <script>
-  import { montarPrevisao } from "../lib/graficos/previsao.js";
+  import { montarPrevisao, montarAtualizacao } from "../lib/graficos/previsao.js";
   import { montarBacktest, montarCalibracao, montarConferenciaConab } from "../lib/graficos/backtest.js";
 
   for (const cultura of ["soja", "milho", "trigo"]) {
     montarPrevisao(`grafico-previsao-${cultura}`, cultura);
+    montarAtualizacao(`atualizacao-${cultura}`, cultura);
     montarBacktest(`grafico-backtest-${cultura}`, cultura, `resumo-backtest-${cultura}`);
     montarCalibracao(`grafico-calibracao-${cultura}`, cultura, `resumo-calibracao-${cultura}`);
     montarConferenciaConab(`conferencia-${cultura}`, cultura);

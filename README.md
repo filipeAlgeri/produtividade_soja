@@ -503,7 +503,28 @@ python coleta_sidra_pam.py --cultura soja
 python eda_clima.py --cultura soja
 ```
 
-### 5. Atualização anual (nova safra no SIDRA/PAM)
+### 5. Previsão durante a safra (nowcast)
+
+Durante a safra, a previsão pode usar o clima **já observado** (NASA POWER,
+atualizada com poucos dias de atraso) em vez de sortear a safra inteira:
+
+```bash
+cd pipeline
+python coleta_clima_nasa_power.py --inicio 2026-06-01          # atualiza o diário (mescla no CSV)
+for c in soja milho trigo; do python features_intrasafra.py --cultura $c --fonte nasa_power; done
+python nowcast.py --cultura soja --backtest   # valida NO MESMO dia do calendário (padrão: dia do último dado)
+python nowcast.py --cultura soja              # safra em curso -> nowcast_estadual.csv / nowcast_municipio.csv
+cd ../site && python build_dados.py           # o site passa a mostrar a previsão "atualizada"
+```
+
+Quando publicar: o ganho só aparece depois que a janela crítica começou
+(soja/milho: a partir de janeiro; trigo: a partir de outubro). Com a janela
+crítica completa, o backtest 2013–2024 deu: soja CRPS 19,3 → 9,0 % (erro do P50
+24,9 → 12,8 %), milho 23,5 → 17,8 %, trigo 24,2 → 21,1 %. O `build_dados.py` só
+publica o ganho se o backtest tiver o mesmo corte (dia do ano) da previsão.
+Para tirar a previsão atualizada do site, apague `nowcast_*.csv` da cultura.
+
+### 6. Atualização anual (nova safra no SIDRA/PAM)
 
 O IBGE publica a PAM do ano Y por volta de setembro/outubro de Y+1. Para
 incorporar uma safra nova sem baixar de novo os ~2,5 GB do INMET:
