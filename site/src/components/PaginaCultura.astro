@@ -67,9 +67,9 @@ const info = INFO[slug];
 
 <section class="bloco">
   <h2>Mapa por município</h2>
-  <p class="legenda">Todos os municípios do RS no ano selecionado — mesma base de dados da tabela abaixo.</p>
+  <p class="legenda">Todos os municípios do RS na safra selecionada — mesma base de dados da tabela abaixo.</p>
   <div class="controles">
-    <label for="seletor-ano-mapa">Ano</label>
+    <label for="seletor-ano-mapa">Safra</label>
     <select id="seletor-ano-mapa"><option>Carregando…</option></select>
     <label for="seletor-metrica-mapa">Indicador</label>
     <select id="seletor-metrica-mapa">
@@ -83,7 +83,7 @@ const info = INFO[slug];
 
 <section class="bloco">
   <h2>Todos os municípios</h2>
-  <p class="legenda">Ano mais recente disponível para cada município (varia conforme a cobertura do SIDRA).</p>
+  <p class="legenda">Safra mais recente disponível para cada município (varia conforme a cobertura do SIDRA).</p>
   <div class="controles">
     <label for="busca-municipio">Buscar</label>
     <input type="search" id="busca-municipio" placeholder="nome do município…" />
@@ -93,7 +93,7 @@ const info = INFO[slug];
       <thead>
         <tr>
           <th class="ordenado asc">Município</th>
-          <th>Último ano</th>
+          <th>Última safra</th>
           <th>Área colhida (ha)</th>
           <th>Produção (t)</th>
           <th>Rendimento (kg/ha)</th>
@@ -114,7 +114,7 @@ const info = INFO[slug];
   import { montarMapaMunicipios } from "../lib/graficos/mapa.js";
   import { montarTabelaMunicipios } from "../lib/tabela.js";
   import { buscarJSON } from "../lib/dados.js";
-  import { fmtInt, fmtMilhoes, NOMES_CULTURA, CORES_CULTURA } from "../lib/formato.js";
+  import { fmtInt, fmtMilhoes, NOMES_CULTURA, CORES_CULTURA, anoSafra } from "../lib/formato.js";
 
   const cultura = window.__CULTURA__;
 
@@ -131,15 +131,15 @@ const info = INFO[slug];
       const cor = CORES_CULTURA[cultura];
       el.innerHTML = `
         <div class="card-cultura" style="--cor-linha:${cor}">
-          <p class="rotulo">Área colhida (${ultimo.ano})</p>
+          <p class="rotulo">Área colhida · safra ${anoSafra(cultura, ultimo.ano)}</p>
           <p class="numero">${fmtMilhoes(ultimo.area_colhida_ha)} <small>ha</small></p>
         </div>
         <div class="card-cultura" style="--cor-linha:${cor}">
-          <p class="rotulo">Produção (${ultimo.ano})</p>
+          <p class="rotulo">Produção · safra ${anoSafra(cultura, ultimo.ano)}</p>
           <p class="numero">${fmtMilhoes(ultimo.producao_t)} <small>t</small></p>
         </div>
         <div class="card-cultura" style="--cor-linha:${cor}">
-          <p class="rotulo">Rendimento médio (${ultimo.ano})</p>
+          <p class="rotulo">Rendimento médio · safra ${anoSafra(cultura, ultimo.ano)}</p>
           <p class="numero">${fmtInt(ultimo.rendimento_kg_ha)} <small>kg/ha</small></p>
         </div>`;
     } catch (erro) {
@@ -181,7 +181,7 @@ const info = INFO[slug];
     try {
       const serie = await buscarSerieMunicipal(cultura);
       const anos = [...new Set(serie.map((d) => d.ano))].sort((a, b) => b - a);
-      seletorAno.innerHTML = anos.map((a) => `<option value="${a}">${a}</option>`).join("");
+      seletorAno.innerHTML = anos.map((a) => `<option value="${a}">${anoSafra(cultura, a)}</option>`).join("");
 
       const redesenhar = () => montarMapaMunicipios("mapa-municipios", cultura, seletorAno.value, seletorMetrica.value);
       seletorAno.addEventListener("change", redesenhar);

@@ -1,11 +1,14 @@
 // Tabela municipal pesquisável/ordenável (site/CONTRATO.md: serie/<cultura>.json
 // + municipios.json). Sem framework -- ~450 linhas não precisa de virtualização.
 import { buscarJSON } from "./dados.js";
-import { fmtInt, fmtNum, fmtMoeda } from "./formato.js";
+import { fmtInt, fmtNum, fmtMoeda, anoSafra } from "./formato.js";
+
+// Definido em montarTabelaMunicipios -- o rótulo de safra depende da cultura.
+let culturaAtual = "soja";
 
 const COLUNAS = [
   { campo: "nome", rotulo: "Município", fmt: (v) => v },
-  { campo: "ano", rotulo: "Último ano", fmt: fmtInt },
+  { campo: "ano", rotulo: "Última safra", fmt: (v) => (v == null ? "—" : anoSafra(culturaAtual, v)) },
   { campo: "area_colhida_ha", rotulo: "Área colhida (ha)", fmt: fmtInt },
   { campo: "producao_t", rotulo: "Produção (t)", fmt: fmtInt },
   { campo: "rendimento_kg_ha", rotulo: "Rendimento (kg/ha)", fmt: (v) => fmtNum(v, 0) },
@@ -33,6 +36,7 @@ function linhasMaisRecentes(serie, municipios) {
 }
 
 export async function montarTabelaMunicipios(idTabela, idBusca, cultura) {
+  culturaAtual = cultura;
   const tabela = document.getElementById(idTabela);
   const corpo = tabela.querySelector("tbody");
   const cabecalhos = tabela.querySelectorAll("thead th");

@@ -1,0 +1,16 @@
+# Cache HTTP dos assets estáticos (Cloudflare Workers static assets lê este
+# arquivo de dentro de dist/ -- o Astro copia public/ para lá no build).
+
+# JS/CSS do Astro têm hash no nome: um conteúdo novo ganha uma URL nova, então
+# podem ficar em cache "para sempre".
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Os JSONs do contrato NÃO têm hash (o frontend busca sempre a mesma URL). Os
+# dados mudam poucas vezes por ano: 1 h de cache fresco e, depois disso, o
+# navegador ainda usa a cópia antiga por até 1 dia enquanto revalida em
+# segundo plano -- uma atualização de dados aparece em no máximo ~1 h.
+/data/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+# (Sem regra separada para /data/geo/*: quando duas regras casam com a mesma
+# URL, a Cloudflare concatena os valores do mesmo header.)

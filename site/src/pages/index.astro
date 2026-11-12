@@ -39,24 +39,38 @@ import Base from "../layouts/Base.astro";
 
 <script>
   import { buscarJSON } from "../lib/dados.js";
-  import { fmtInt, NOMES_CULTURA, CORES_CULTURA } from "../lib/formato.js";
+  import { fmtInt, NOMES_CULTURA, CORES_CULTURA, rotuloSafra, anoSafra, anoSafraCorrente, textoFaixa } from "../lib/formato.js";
 
   const CULTURAS = ["soja", "milho", "trigo"];
+
+  /** A safra em curso (pela data de hoje), se a projeção cobre esse ano; senão,
+   *  a mais próxima dele -- nunca uma safra que já foi colhida, se houver outra. */
+  function escolherSafra(cultura, estadual) {
+    const alvo = anoSafraCorrente(cultura);
+    return estadual.find((d) => d.ano === alvo)
+      ?? estadual.find((d) => d.ano > alvo)
+      ?? estadual[estadual.length - 1];
+  }
 
   async function montar() {
     const container = document.getElementById("cards-culturas");
     try {
-      const dados = await Promise.all(CULTURAS.map((c) => buscarJSON(`/data/previsoes/${c}.json`)));
+      const [meta, ...dados] = await Promise.all([
+        buscarJSON("/data/meta.json"),
+        ...CULTURAS.map((c) => buscarJSON(`/data/previsoes/${c}.json`)),
+      ]);
       container.innerHTML = CULTURAS.map((c, i) => {
-        const proximo = dados[i].estadual[0];
+        const prev = escolherSafra(c, dados[i].estadual);
+        const ultimoObs = meta?.anos_historico?.max;
+        const base = ultimoObs ? `Projeção com dados até a safra ${anoSafra(c, ultimoObs)}.` : "";
         const cor = CORES_CULTURA[c];
         return `
           <a class="card-cultura" href="/culturas/${c}" style="--cor-linha:${cor}">
-            <p class="rotulo">Previsão ${proximo.ano}</p>
+            <p class="rotulo">Previsão · ${rotuloSafra(c, prev.ano)}</p>
             <h3>${NOMES_CULTURA[c]}</h3>
-            <p class="numero">${fmtInt(proximo.rend_ponderado_p50)} <small>kg/ha (P50)</small></p>
+            <p class="numero">${fmtInt(prev.rend_ponderado_p50)} <small>kg/ha</small></p>
             <p class="legenda" style="margin:0;color:var(--cor-texto-suave);font-size:0.85rem">
-              Faixa: ${fmtInt(proximo.rend_ponderado_p10)}–${fmtInt(proximo.rend_ponderado_p90)} kg/ha (P10–P90)
+              ${textoFaixa(prev.rend_ponderado_p10, prev.rend_ponderado_p90)}. ${base}
             </p>
           </a>`;
       }).join("");

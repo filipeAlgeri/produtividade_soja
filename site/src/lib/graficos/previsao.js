@@ -1,5 +1,6 @@
 import { echarts, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
+import { anoSafra, rotuloSafra } from "../formato.js";
 
 /** Rendimento histórico + previsão P10/P50/P90 dos próximos anos, num só
  *  gráfico -- o P50 e a faixa "nascem" exatamente no último ano observado,
@@ -34,24 +35,25 @@ export async function montarPrevisao(elId, cultura) {
         confine: true,
         formatter: (params) => {
           const porNome = Object.fromEntries(params.map((p) => [p.seriesName, p.data]));
-          const linhas = [`<strong>${params[0].axisValue}</strong>`];
-          if (porNome["Histórico"] != null) linhas.push(`Observado: ${Math.round(porNome["Histórico"]).toLocaleString("pt-BR")} kg/ha`);
-          if (porNome["Previsão (P50)"] != null) linhas.push(`Previsão (P50): ${Math.round(porNome["Previsão (P50)"]).toLocaleString("pt-BR")} kg/ha`);
           const i = params[0].dataIndex;
+          const linhas = [`<strong>${rotuloSafra(cultura, anos[i])}</strong>`];
+          if (porNome["Histórico"] != null) linhas.push(`Observado: ${Math.round(porNome["Histórico"]).toLocaleString("pt-BR")} kg/ha`);
+          if (porNome["Previsão (P50)"] != null && anos[i] !== ultimoAnoHist) linhas.push(`Mais provável: ${Math.round(porNome["Previsão (P50)"]).toLocaleString("pt-BR")} kg/ha`);
           if (p10[i] != null && p90[i] != null && anos[i] !== ultimoAnoHist) {
-            linhas.push(`Faixa P10–P90: ${Math.round(p10[i]).toLocaleString("pt-BR")}–${Math.round(p90[i]).toLocaleString("pt-BR")} kg/ha`);
+            linhas.push(`8 de cada 10 cenários: ${Math.round(p10[i]).toLocaleString("pt-BR")}–${Math.round(p90[i]).toLocaleString("pt-BR")} kg/ha`);
           }
           return linhas.join("<br/>");
         },
       },
-      legend: { data: ["Histórico", "Previsão (P50)", "Faixa P10–P90"], textStyle: { color: c.textoSuave }, top: 0 },
-      xAxis: { type: "category", data: anos, axisLine: { lineStyle: { color: c.borda } } },
+      legend: { data: ["Histórico", "Previsão (P50)", "Faixa P10–P90"], formatter: (n) => ({ "Previsão (P50)": "Mais provável", "Faixa P10–P90": "8 em 10 cenários" }[n] ?? "Observado"), textStyle: { color: c.textoSuave }, top: 0 },
+      xAxis: { type: "category", data: anos.map((a) => anoSafra(cultura, a)), axisLine: { lineStyle: { color: c.borda } } },
       yAxis: { type: "value", name: "kg/ha", splitLine: { lineStyle: { color: c.borda } } },
       series: [
         { name: "base-faixa", type: "line", stack: "faixa", data: p10, lineStyle: { opacity: 0 }, showSymbol: false, tooltip: { show: false } },
         {
           name: "Faixa P10–P90", type: "line", stack: "faixa", data: faixa,
           lineStyle: { opacity: 0 }, showSymbol: false, areaStyle: { color: cor, opacity: 0.15 },
+          itemStyle: { color: cor, opacity: 0.35 }, // ícone da legenda na cor da cultura
         },
         { name: "Histórico", type: "line", data: historico, lineStyle: { color: cor, width: 2.5 }, itemStyle: { color: cor } },
         { name: "Previsão (P50)", type: "line", data: p50, lineStyle: { color: cor, width: 2.5, type: "dashed" }, itemStyle: { color: cor } },

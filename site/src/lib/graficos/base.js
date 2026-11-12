@@ -20,7 +20,13 @@ echarts.use([
 export { echarts };
 
 /** Redesenha o gráfico quando o container muda de tamanho (ex.: janela redimensionada). */
+// Um observer por elemento: os gráficos que redesenham a mesma instância
+// (troca de ano/métrica/município) chamam esta função a cada redesenho -- sem
+// essa guarda, cada troca empilhava mais um ResizeObserver no mesmo nó.
+const observados = new WeakSet();
 export function observarRedimensionamento(instancia, elemento) {
+  if (observados.has(elemento)) return;
+  observados.add(elemento);
   const ro = new ResizeObserver(() => instancia.resize());
   ro.observe(elemento);
 }
