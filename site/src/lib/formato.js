@@ -65,3 +65,21 @@ export function textoFaixa(p10, p90, unidade = "kg/ha") {
   return `Em 8 de cada 10 cenários: entre ${fmtInt(p10)} e ${fmtInt(p90)} ${unidade}`;
 }
 export const CORES_CULTURA = { soja: "#2c7a3f", milho: "#e08e2a", trigo: "#4c72b0" };
+
+/** Dentre as linhas de previsão (cada uma com `ano`), a da safra em curso pela
+ *  data de hoje; se a projeção não a cobre, a mais próxima à frente; em último
+ *  caso, a última -- nunca uma safra já colhida, se houver outra. */
+export function escolherLinhaSafraCorrente(cultura, linhas) {
+  const alvo = anoSafraCorrente(cultura);
+  const ordenadas = [...linhas].sort((a, b) => a.ano - b.ano);
+  return ordenadas.find((d) => d.ano === alvo)
+    ?? ordenadas.find((d) => d.ano > alvo)
+    ?? ordenadas[ordenadas.length - 1];
+}
+
+/** Probabilidade (0–1) em texto: "12%", com "<5%" para valores pequenos. */
+export function fmtProb(p) {
+  if (p === null || p === undefined || Number.isNaN(p)) return "—";
+  if (p > 0 && p < 0.05) return "menos de 5%";
+  return `${Math.round(p * 100)}%`;
+}

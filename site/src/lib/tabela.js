@@ -35,7 +35,8 @@ function linhasMaisRecentes(serie, municipios) {
     .filter((linha) => linha.nome);
 }
 
-export async function montarTabelaMunicipios(idTabela, idBusca, cultura) {
+/** `aoClicar(codigo)`, se dado, é chamado ao clicar numa linha (ou Enter nela). */
+export async function montarTabelaMunicipios(idTabela, idBusca, cultura, aoClicar = null) {
   culturaAtual = cultura;
   const tabela = document.getElementById(idTabela);
   const corpo = tabela.querySelector("tbody");
@@ -56,7 +57,8 @@ export async function montarTabelaMunicipios(idTabela, idBusca, cultura) {
       const cmp = typeof va === "string" ? va.localeCompare(vb, "pt-BR") : va - vb;
       return ordemAsc ? cmp : -cmp;
     });
-    corpo.innerHTML = filtradas.map((l) => `<tr>${COLUNAS.map((c) => `<td>${c.fmt(l[c.campo])}</td>`).join("")}</tr>`).join("")
+    const atribs = (l) => (aoClicar ? ` data-codigo="${l.codigo}" tabindex="0" class="clicavel" title="Ver ${l.nome} no gráfico"` : "");
+    corpo.innerHTML = filtradas.map((l) => `<tr${atribs(l)}>${COLUNAS.map((c) => `<td>${c.fmt(l[c.campo])}</td>`).join("")}</tr>`).join("")
       || `<tr><td colspan="${COLUNAS.length}" style="text-align:center;color:var(--cor-texto-suave)">Nenhum município encontrado.</td></tr>`;
   }
 
@@ -72,6 +74,14 @@ export async function montarTabelaMunicipios(idTabela, idBusca, cultura) {
     });
   });
   campoBusca.addEventListener("input", desenhar);
+  if (aoClicar) {
+    const acionar = (e) => {
+      const tr = e.target.closest("tr[data-codigo]");
+      if (tr) aoClicar(Number(tr.dataset.codigo));
+    };
+    corpo.addEventListener("click", acionar);
+    corpo.addEventListener("keydown", (e) => { if (e.key === "Enter") acionar(e); });
+  }
 
   try {
     const [serie, municipios] = await Promise.all([

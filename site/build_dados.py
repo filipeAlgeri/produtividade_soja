@@ -287,6 +287,12 @@ def montar_previsoes(cultura) -> dict:
                 "anos_dentro_da_faixa": int(g["dentro_p10_p90"].sum()),
                 "ano_inicio": int(g["ano_teste"].min()),
                 "ano_fim": int(g["ano_teste"].max()),
+                # fração média de municípios cujo colhido caiu na faixa municipal
+                # (só existe para o rendimento; None nas versões antigas do CSV)
+                "cobertura_municipal_media": (
+                    round(float(g["cobertura_municipal"].mean()), 3)
+                    if "cobertura_municipal" in g and g["cobertura_municipal"].notna().any() else None
+                ),
                 "por_ano": registros(
                     g[["ano_teste", "p10", "p50", "p90", "obs", "dentro_p10_p90"]]
                     .rename(columns={"ano_teste": "ano"}).round(1)

@@ -286,6 +286,21 @@ table.tabela-dados thead th.ordenado::after { opacity: 1; }
 table.tabela-dados thead th.ordenado.asc::after { content: " ▴"; }
 table.tabela-dados thead th.ordenado.desc::after { content: " ▾"; }
 table.tabela-dados tbody tr:hover { background: var(--cor-primaria-clara); }
+table.tabela-dados tbody tr.clicavel { cursor: pointer; }
+table.tabela-dados tbody tr.clicavel:focus-visible { outline: 2px solid var(--cor-primaria); outline-offset: -2px; }
+
+/* Previsão do município selecionado (página de cultura) */
+.previsao-municipio {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+  align-items: baseline;
+  margin-bottom: 0.75rem;
+  font-size: 0.92rem;
+  color: var(--cor-texto-suave);
+}
+.previsao-municipio .numero { font-size: 1.35rem; font-weight: 700; color: var(--cor-texto); }
+.previsao-municipio:empty { display: none; }
 
 /* ----------------------------------------------------------------- misc */
 

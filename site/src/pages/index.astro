@@ -39,18 +39,9 @@ import Base from "../layouts/Base.astro";
 
 <script>
   import { buscarJSON } from "../lib/dados.js";
-  import { fmtInt, NOMES_CULTURA, CORES_CULTURA, rotuloSafra, anoSafra, anoSafraCorrente, textoFaixa } from "../lib/formato.js";
+  import { fmtInt, fmtProb, NOMES_CULTURA, CORES_CULTURA, rotuloSafra, anoSafra, textoFaixa, escolherLinhaSafraCorrente } from "../lib/formato.js";
 
   const CULTURAS = ["soja", "milho", "trigo"];
-
-  /** A safra em curso (pela data de hoje), se a projeção cobre esse ano; senão,
-   *  a mais próxima dele -- nunca uma safra que já foi colhida, se houver outra. */
-  function escolherSafra(cultura, estadual) {
-    const alvo = anoSafraCorrente(cultura);
-    return estadual.find((d) => d.ano === alvo)
-      ?? estadual.find((d) => d.ano > alvo)
-      ?? estadual[estadual.length - 1];
-  }
 
   async function montar() {
     const container = document.getElementById("cards-culturas");
@@ -60,7 +51,7 @@ import Base from "../layouts/Base.astro";
         ...CULTURAS.map((c) => buscarJSON(`/data/previsoes/${c}.json`)),
       ]);
       container.innerHTML = CULTURAS.map((c, i) => {
-        const prev = escolherSafra(c, dados[i].estadual);
+        const prev = escolherLinhaSafraCorrente(c, dados[i].estadual);
         const ultimoObs = meta?.anos_historico?.max;
         const base = ultimoObs ? `Projeção com dados até a safra ${anoSafra(c, ultimoObs)}.` : "";
         const cor = CORES_CULTURA[c];
@@ -70,7 +61,9 @@ import Base from "../layouts/Base.astro";
             <h3>${NOMES_CULTURA[c]}</h3>
             <p class="numero">${fmtInt(prev.rend_ponderado_p50)} <small>kg/ha</small></p>
             <p class="legenda" style="margin:0;color:var(--cor-texto-suave);font-size:0.85rem">
-              ${textoFaixa(prev.rend_ponderado_p10, prev.rend_ponderado_p90)}. ${base}
+              ${textoFaixa(prev.rend_ponderado_p10, prev.rend_ponderado_p90)}.
+              ${prev.prob_quebra_20 != null ? `Chance de quebra (mais de 20% abaixo disso): <strong>${fmtProb(prev.prob_quebra_20)}</strong>.` : ""}
+              ${base}
             </p>
           </a>`;
       }).join("");

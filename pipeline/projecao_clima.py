@@ -80,6 +80,9 @@ SEED = 42
 # produção nas três culturas (0,5 ficou próximo).
 RHO_AREA = 0.75
 
+# "Quebra" = rendimento mais de 20 % abaixo da mediana projetada.
+QUEBRA = 0.20
+
 
 # ---------------------------------------------------------------------------
 # Carga e escolha do conjunto de preditores
@@ -504,6 +507,7 @@ def projetar(df: pd.DataFrame, modelo: "ModeloWithin", anos_futuros,
                 "rend_p90": np.percentile(r, 90),
                 "prod_t_p10": np.percentile(p, 10), "prod_t_p50": np.percentile(p, 50),
                 "prod_t_p90": np.percentile(p, 90),
+                "prob_quebra_20": float(np.mean(r < (1 - QUEBRA) * np.percentile(r, 50))),
             })
 
         prod_estado = prod_sim.sum(axis=1)
@@ -518,6 +522,11 @@ def projetar(df: pd.DataFrame, modelo: "ModeloWithin", anos_futuros,
             "prod_t_p10": np.percentile(prod_estado, 10),
             "prod_t_p50": np.percentile(prod_estado, 50),
             "prod_t_p90": np.percentile(prod_estado, 90),
+            # chance de o rendimento ficar mais de 20 % abaixo do cenário mais
+            # provável -- a distribuição é assimétrica (cauda longa de seca),
+            # e o P10 sozinho não comunica isso a quem não é estatístico
+            "prob_quebra_20": float(np.mean(
+                rend_estado < (1 - QUEBRA) * np.percentile(rend_estado, 50))),
         })
 
     return pd.DataFrame(linhas_muni), pd.DataFrame(linhas_estado), municipios
@@ -643,6 +652,9 @@ def backtest_probabilistico(df: pd.DataFrame, features, ano_ref: int, primeiro_t
 
         obs_area = teste.loc[cods, "area_colhida_ha"].to_numpy(float)
         obs_rend_m = teste.loc[cods, "rendimento_kg_ha"].to_numpy(float)
+        # cobertura da faixa no nível MUNICIPAL (a que o site mostra por município)
+        m10, m90 = np.percentile(rend, [10, 90], axis=0)
+        cobertura_muni = float(np.mean((obs_rend_m >= m10) & (obs_rend_m <= m90)))
         prod_obs = float(np.sum(obs_area * obs_rend_m) / 1000.0)
         rend_obs = prod_obs * 1000.0 / float(obs_area.sum())
 
@@ -656,6 +668,7 @@ def backtest_probabilistico(df: pd.DataFrame, features, ano_ref: int, primeiro_t
                 "crps": _crps_amostral(sim, obs),
                 "crps_rel_%": 100 * _crps_amostral(sim, obs) / obs,
                 "largura_rel_%": 100 * (p90 - p10) / p50,
+                "cobertura_municipal": cobertura_muni if var == "rendimento" else np.nan,
             })
     return pd.DataFrame(linhas)
 
@@ -932,7 +945,8 @@ def main():
             resumo_prob = bt_prob.groupby("variavel").agg(
                 anos=("ano_teste", "count"), cobertura=("dentro_p10_p90", "mean"),
                 pit_medio=("pit", "mean"), crps_rel_pct=("crps_rel_%", "mean"),
-                largura_rel_pct=("largura_rel_%", "mean"))
+                largura_rel_pct=("largura_rel_%", "mean"),
+                cobertura_municipal=("cobertura_municipal", "mean"))
             print(resumo_prob.round(3).to_string())
             print("\n  Cobertura nominal = 0,80. PIT médio ~0,5 = sem viés; < 0,5 = o modelo"
                   "\n  tende a SUPERestimar. Menos de 80 % = faixa estreita demais.")
