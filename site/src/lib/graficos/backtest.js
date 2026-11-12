@@ -1,6 +1,6 @@
 import { echarts, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
-import { anoSafra, fmtNum } from "../formato.js";
+import { anoSafra, rotuloSafra, fmtNum } from "../formato.js";
 
 const ROTULOS_METODO = {
   modelo: "Modelo (com clima)",
@@ -57,6 +57,89 @@ export async function montarBacktest(elId, cultura, idResumo) {
       series: [
         { name: ROTULOS_METODO.modelo, type: "bar", data: anos.map((a) => erro("modelo", a)), itemStyle: { color: cor } },
         { name: ROTULOS_METODO.so_tend, type: "bar", data: anos.map((a) => erro("so_tend", a)), itemStyle: { color: c.borda } },
+      ],
+    });
+    observarRedimensionamento(inst, el);
+  } catch (erro) {
+    mostrarErro(el, erro);
+  }
+}
+
+/** Teste da FAIXA: para cada safra passada, a faixa P10–P90 que o modelo
+ *  teria publicado antes da safra (clima sorteado, como numa previsão real)
+ *  x o rendimento estadual colhido. Ponto fora da barra = a faixa errou. */
+export async function montarCalibracao(elId, cultura, idResumo) {
+  const el = document.getElementById(elId);
+  try {
+    const { backtest } = await buscarJSON(`/data/previsoes/${cultura}.json`);
+    const cal = backtest.calibracao?.rendimento;
+    if (!cal) {
+      el.closest(".cartao")?.remove();
+      return;
+    }
+    const linhas = cal.por_ano;
+    const fora = linhas.filter((d) => !d.dentro_p10_p90);
+    const abaixo = fora.filter((d) => d.obs < d.p10).map((d) => anoSafra(cultura, d.ano));
+    const acima = fora.filter((d) => d.obs > d.p90).map((d) => anoSafra(cultura, d.ano));
+
+    if (idResumo) {
+      const partes = [];
+      if (abaixo.length) partes.push(`abaixo da faixa em ${abaixo.join(", ")}`);
+      if (acima.length) partes.push(`acima em ${acima.join(", ")}`);
+      document.getElementById(idResumo).innerHTML =
+        `Teste da faixa: nas safras ${anoSafra(cultura, cal.ano_inicio)} a ${anoSafra(cultura, cal.ano_fim)}, o rendimento colhido ` +
+        `caiu dentro da faixa prevista em <strong>${cal.anos_dentro_da_faixa} de ${cal.anos_testados}</strong> ` +
+        `(se a faixa fosse perfeita, seriam cerca de ${Math.round(cal.anos_testados * 0.8)}).` +
+        (partes.length ? ` Ficou ${partes.join("; ")}.` : "") +
+        (abaixo.length > acima.length
+          ? " Ou seja: em quebras fortes por seca, o resultado real pode ficar abaixo até do cenário pessimista."
+          : "");
+    }
+
+    const c = coresTema();
+    const cor = CORES_CULTURA[cultura];
+    const categorias = linhas.map((d) => anoSafra(cultura, d.ano));
+    const inst = echarts.init(el);
+    const fmt = (v) => `${Math.round(v).toLocaleString("pt-BR")} kg/ha`;
+    inst.setOption({
+      textStyle: { color: c.texto, fontFamily: "inherit" },
+      grid: { left: 64, right: 24, top: 44, bottom: 30 },
+      tooltip: {
+        trigger: "axis", confine: true,
+        formatter: (params) => {
+          const d = linhas[params[0].dataIndex];
+          return `<strong>${rotuloSafra(cultura, d.ano)}</strong><br>` +
+            `Faixa prevista: ${fmt(d.p10)} – ${fmt(d.p90)}<br>` +
+            `Colhido: ${fmt(d.obs)} ${d.dentro_p10_p90 ? "(dentro)" : "(fora)"}`;
+        },
+      },
+      legend: {
+        data: ["Faixa prevista (8 em 10 cenários)", "Colhido"],
+        textStyle: { color: c.textoSuave }, top: 0,
+      },
+      xAxis: { type: "category", data: categorias, axisLine: { lineStyle: { color: c.borda } } },
+      yAxis: {
+        type: "value", name: "kg/ha",
+        axisLabel: { formatter: (v) => v.toLocaleString("pt-BR") },
+        splitLine: { lineStyle: { color: c.borda } },
+      },
+      series: [
+        // barra flutuante: base invisível até o P10 + segmento P10–P90
+        { name: "base", type: "bar", stack: "faixa", data: linhas.map((d) => d.p10), itemStyle: { color: "transparent" }, tooltip: { show: false }, silent: true },
+        {
+          name: "Faixa prevista (8 em 10 cenários)", type: "bar", stack: "faixa", barWidth: "45%",
+          data: linhas.map((d) => d.p90 - d.p10), itemStyle: { color: cor, opacity: 0.3 },
+        },
+        {
+          name: "Colhido", type: "scatter", symbolSize: 10,
+          data: linhas.map((d) => ({
+            value: d.obs,
+            itemStyle: d.dentro_p10_p90
+              ? { color: c.texto }
+              : { color: c.superficie, borderColor: "#c0392b", borderWidth: 2.5 },
+          })),
+          itemStyle: { color: c.texto },
+        },
       ],
     });
     observarRedimensionamento(inst, el);

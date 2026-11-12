@@ -39,7 +39,7 @@ from culturas import CULTURAS, RENOMEAR_SIDRA               # noqa: E402
 from caminhos import DIR_AUX, DIR_CLIMA, DIR_SINTESE         # noqa: E402
 
 DIR_SAIDA = Path(__file__).resolve().parent / "public" / "data"
-VERSAO_CONTRATO = "1.0.0"
+VERSAO_CONTRATO = "1.1.0"  # 1.1.0: previsoes/*.json ganhou backtest.calibracao
 
 # Malha municipal do RS (mapa coroplético) -- IBGE Malhas Territoriais, a
 # mesma fonte pública do resto do projeto. "qualidade=minima" já simplifica a
@@ -270,14 +270,35 @@ def montar_previsoes(cultura) -> dict:
         .reset_index()
     )
 
+    backtest = {
+        "rendimento_por_metodo": registros(rendimento_por_metodo),
+        "producao_estadual_por_ano": registros(producao_estadual_por_ano),
+        "area_por_metodo": registros(area_por_metodo),
+    }
+
+    # Calibração da faixa P10–P90 (backtest probabilístico) -- opcional: só
+    # existe depois de rodar a versão do pipeline que gera o CSV.
+    path_prob = dir_proj / "backtest_probabilistico.csv"
+    if path_prob.exists():
+        prob = pd.read_csv(path_prob)
+        backtest["calibracao"] = {
+            var: {
+                "anos_testados": int(len(g)),
+                "anos_dentro_da_faixa": int(g["dentro_p10_p90"].sum()),
+                "ano_inicio": int(g["ano_teste"].min()),
+                "ano_fim": int(g["ano_teste"].max()),
+                "por_ano": registros(
+                    g[["ano_teste", "p10", "p50", "p90", "obs", "dentro_p10_p90"]]
+                    .rename(columns={"ano_teste": "ano"}).round(1)
+                ),
+            }
+            for var, g in prob.groupby("variavel")
+        }
+
     return {
         "estadual": registros(estadual),
         "municipal": registros(municipal),
-        "backtest": {
-            "rendimento_por_metodo": registros(rendimento_por_metodo),
-            "producao_estadual_por_ano": registros(producao_estadual_por_ano),
-            "area_por_metodo": registros(area_por_metodo),
-        },
+        "backtest": backtest,
     }
 
 

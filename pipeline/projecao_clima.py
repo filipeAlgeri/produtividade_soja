@@ -73,6 +73,13 @@ JANELA_CENARIOS = 15
 
 SEED = 42
 
+# Correlação entre municípios do erro de projeção de área (0 = independente,
+# 1 = um choque único para o estado). Escolhida no backtest probabilístico
+# (backtest_probabilistico.csv): com 0 a faixa de PRODUÇÃO estadual ficava
+# estreita demais (cobertura P10–P90 de 25–67 %); 0,75 teve o menor CRPS de
+# produção nas três culturas (0,5 ficou próximo).
+RHO_AREA = 0.75
+
 
 # ---------------------------------------------------------------------------
 # Carga e escolha do conjunto de preditores
@@ -137,6 +144,7 @@ class ModeloWithin:
         self.efeito_medio = None
         self.resid_por_municipio = {}
         self.resid_global = None          # resíduos na escala nativa (log se log_y)
+        self.resid_por_ano = {}           # ano -> Series(resíduo, index=município)
         self.r2_within = np.nan
 
     def _montar_X(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -172,10 +180,41 @@ class ModeloWithin:
         self.resid_global = resid
         for cod in np.unique(muni):
             self.resid_por_municipio[cod] = resid[muni == cod]
+        # resíduo de cada município em cada ano -- para sortear o choque de um
+        # ano inteiro de uma vez (ver perturbar(modo="ano"))
+        anos = df["ano"].to_numpy()
+        self.resid_por_ano = {
+            int(a): pd.Series(resid[anos == a], index=muni[anos == a])
+            for a in np.unique(anos)
+        }
 
         ss_res = np.sum((yd - Xd @ beta) ** 2)
         ss_tot = np.sum(yd ** 2)
         self.r2_within = 1 - ss_res / ss_tot if ss_tot > 0 else np.nan
+        return self
+
+    def calcular_residuos_fora_amostra(self, df: pd.DataFrame) -> "ModeloWithin":
+        """Troca os resíduos POR ANO pelos resíduos fora da amostra
+        (leave-one-year-out): para cada ano a, reajusta o modelo sem a e
+        prevê a. O resíduo dentro da amostra é otimista -- o ajuste já "viu"
+        aquele ano, e numa seca isso encolhe o erro --, e não carrega a
+        incerteza dos próprios coeficientes. O erro fora da amostra é a
+        medida honesta de quanto o modelo erra num ano que não conhece, e é
+        isso que a faixa P10–P90 precisa refletir. Afeta só perturbar(modo="ano")."""
+        anos = df["ano"].to_numpy()
+        oos = {}
+        for a in np.unique(anos):
+            treino = df[anos != a]
+            teste = df[anos == a]
+            if treino["ano"].nunique() < 3 or treino["codigo_municipio"].nunique() < 10:
+                continue
+            m = ModeloWithin(self.features_clima, self.ano_ref, log_y=self.log_y).ajustar(treino)
+            cods = teste["codigo_municipio"].to_numpy()
+            pred = m.prever_media(cods, int(a), teste[self.features_clima].reset_index(drop=True))
+            pred = np.log(np.clip(pred, 1e-9, None)) if self.log_y else pred
+            oos[int(a)] = pd.Series(self._y(teste) - pred, index=cods)
+        if oos:
+            self.resid_por_ano = oos
         return self
 
     def prever_media(self, codigos, ano, clima: pd.DataFrame) -> np.ndarray:
@@ -197,10 +236,29 @@ class ModeloWithin:
             out[i] = rng.choice(pool)
         return out
 
-    def perturbar(self, media_kg_ha: np.ndarray, codigos, rng) -> np.ndarray:
-        """Aplica um resíduo reamostrado por município à predição média
-        (multiplicativo se log_y, aditivo caso contrário)."""
-        r = self._amostrar_residuo(codigos, rng)
+    def _amostrar_residuo_ano(self, codigos, rng) -> np.ndarray:
+        """Sorteia UM ano histórico e usa o resíduo que cada município teve
+        nesse ano. Preserva a correlação espacial do choque não-climático
+        (praga, excesso de chuva na colheita, erro de medida do próprio
+        SIDRA num ano) -- sorteado município a município, esse choque se
+        cancela na soma estadual e a faixa do estado sai estreita demais.
+        Município sem observação no ano sorteado cai no sorteio individual."""
+        ano = rng.choice(list(self.resid_por_ano))
+        r = self.resid_por_ano[ano].reindex(codigos).to_numpy(float, copy=True)
+        faltando = np.isnan(r)
+        if faltando.any():
+            r[faltando] = self._amostrar_residuo(np.asarray(codigos)[faltando], rng)
+        return r
+
+    def perturbar(self, media_kg_ha: np.ndarray, codigos, rng, modo: str = "ano") -> np.ndarray:
+        """Aplica um resíduo reamostrado à predição média (multiplicativo se
+        log_y, aditivo caso contrário). modo="ano": o vetor de resíduos de um
+        mesmo ano histórico para todos os municípios (padrão); modo="municipio":
+        sorteio independente por município (comportamento antigo)."""
+        if modo == "ano":
+            r = self._amostrar_residuo_ano(codigos, rng)
+        else:
+            r = self._amostrar_residuo(codigos, rng)
         return media_kg_ha * np.exp(r) if self.log_y else media_kg_ha + r
 
 
@@ -387,7 +445,14 @@ def projetar_area_nerlov(df, anos_futuros, precos: pd.Series, ano_ref: int) -> p
 # ---------------------------------------------------------------------------
 
 def projetar(df: pd.DataFrame, modelo: "ModeloWithin", anos_futuros,
-             n_sim: int, features, area_proj: pd.DataFrame, com_residuo: bool = True):
+             n_sim: int, features, area_proj: pd.DataFrame, com_residuo: bool = True,
+             modo_residuo: str = "ano", rho_area: float = RHO_AREA,
+             amostras: dict | None = None):
+    """Monte Carlo da safra. `modo_residuo`: ver ModeloWithin.perturbar.
+    `rho_area`: correlação entre municípios do erro de área (0 = independente;
+    o erro real de projeção de área é em boa parte estadual -- ver
+    backtest_area). Se `amostras` for um dict, recebe, por ano, as matrizes
+    simuladas {"municipios", "rend", "area"} (n_sim x municípios)."""
     rng = np.random.default_rng(SEED)
 
     anos_hist = sorted(df["ano"].unique())
@@ -417,9 +482,16 @@ def projetar(df: pd.DataFrame, modelo: "ModeloWithin", anos_futuros,
 
             media = modelo.prever_media(municipios, ano, base)
             if com_residuo:
-                media = modelo.perturbar(media, municipios, rng)
+                media = modelo.perturbar(media, municipios, rng, modo=modo_residuo)
             rend_sim[s] = np.clip(media, 0, None)
-            area_sim[s] = area_pred * np.exp(rng.normal(0, area_logsd))
+            # choque de área = parte comum ao estado + parte própria do município
+            z = (np.sqrt(rho_area) * rng.normal()
+                 + np.sqrt(1 - rho_area) * rng.normal(size=len(municipios)))
+            area_sim[s] = area_pred * np.exp(area_logsd * z)
+
+        if amostras is not None:
+            amostras[ano] = {"municipios": municipios, "rend": rend_sim.copy(),
+                             "area": area_sim.copy()}
 
         prod_sim = rend_sim * area_sim / 1000.0  # kg/ha * ha / 1000 = t
 
@@ -514,6 +586,78 @@ def backtest(df: pd.DataFrame, features, ano_ref: int, primeiro_teste: int,
             })
 
     return pd.DataFrame(registros), pd.DataFrame(estado_rows)
+
+
+def _crps_amostral(amostras: np.ndarray, obs: float) -> float:
+    """CRPS a partir de amostras (forma de energia): E|X - y| - 0,5 E|X - X'|.
+    Mesma unidade da variável; menor é melhor. Recompensa ao mesmo tempo
+    acertar o centro e ter a largura certa (uma faixa larga demais também
+    perde)."""
+    x = np.sort(np.asarray(amostras, float))
+    n = len(x)
+    termo1 = np.mean(np.abs(x - obs))
+    # E|X - X'| para amostras ordenadas: 2/n² * sum((2i - n - 1) x_i)
+    i = np.arange(1, n + 1)
+    termo2 = 2.0 * np.sum((2 * i - n - 1) * x) / (n * n)
+    return float(termo1 - 0.5 * termo2)
+
+
+def backtest_probabilistico(df: pd.DataFrame, features, ano_ref: int, primeiro_teste: int,
+                            log_y: bool = True, n_sim: int = 500,
+                            modo_residuo: str = "ano", rho_area: float = RHO_AREA,
+                            fora_amostra: bool = True) -> pd.DataFrame:
+    """
+    Avalia a DISTRIBUIÇÃO prevista, não só o ponto -- é o que sustenta (ou não)
+    a frase "8 de cada 10 safras caem dentro da faixa P10–P90".
+
+    Para cada ano T: treina em [início, T-1], projeta a área de T com dados até
+    T-1 e roda o Monte Carlo completo para T com clima SORTEADO do histórico
+    (o clima de T é desconhecido, exatamente como numa previsão de verdade).
+    Compara com o observado no estado (rendimento ponderado e produção), nos
+    municípios presentes nas duas pontas.
+
+    Saída por ano: P10/P50/P90, observado, se caiu na faixa, PIT (posição do
+    observado na distribuição prevista: em média ~0,5 e espalhado por 0–1 se
+    calibrado) e CRPS.
+    """
+    linhas = []
+    for T in [a for a in sorted(df["ano"].unique()) if a >= primeiro_teste]:
+        treino = df[df["ano"] < T]
+        teste = df[df["ano"] == T].set_index("codigo_municipio")
+        if treino["ano"].nunique() < 4 or teste.empty:
+            continue
+        modelo = ModeloWithin(features, ano_ref, log_y=log_y).ajustar(treino)
+        if fora_amostra:
+            modelo.calcular_residuos_fora_amostra(treino)
+        area_proj = projetar_area(treino, [T])
+        amostras = {}
+        projetar(treino, modelo, [T], n_sim=n_sim, features=features, area_proj=area_proj,
+                 modo_residuo=modo_residuo, rho_area=rho_area, amostras=amostras)
+        a = amostras[T]
+        cods = np.asarray(a["municipios"])
+        dentro = np.isin(cods, teste.index)
+        cods = cods[dentro]
+        rend, area = a["rend"][:, dentro], a["area"][:, dentro]
+        prod_sim = (rend * area).sum(axis=1) / 1000.0
+        rend_sim = prod_sim * 1000.0 / area.sum(axis=1)
+
+        obs_area = teste.loc[cods, "area_colhida_ha"].to_numpy(float)
+        obs_rend_m = teste.loc[cods, "rendimento_kg_ha"].to_numpy(float)
+        prod_obs = float(np.sum(obs_area * obs_rend_m) / 1000.0)
+        rend_obs = prod_obs * 1000.0 / float(obs_area.sum())
+
+        for var, sim, obs in [("rendimento", rend_sim, rend_obs), ("producao", prod_sim, prod_obs)]:
+            p10, p50, p90 = np.percentile(sim, [10, 50, 90])
+            linhas.append({
+                "ano_teste": T, "variavel": var, "n_municipios": len(cods),
+                "p10": p10, "p50": p50, "p90": p90, "obs": obs,
+                "dentro_p10_p90": bool(p10 <= obs <= p90),
+                "pit": float(np.mean(sim <= obs)),
+                "crps": _crps_amostral(sim, obs),
+                "crps_rel_%": 100 * _crps_amostral(sim, obs) / obs,
+                "largura_rel_%": 100 * (p90 - p10) / p50,
+            })
+    return pd.DataFrame(linhas)
 
 
 def backtest_area(df: pd.DataFrame, primeiro_teste: int, ano_ref: int,
@@ -629,6 +773,9 @@ def main():
     parser.add_argument("--area-nerlov", action="store_true",
                         help="Projeta a área pelo modelo Nerlov de resposta ao preço "
                              "(exige a coluna de preço real no painel)")
+    parser.add_argument("--residuo-municipio", action="store_true",
+                        help="Sorteia o resíduo município a município, dentro da amostra "
+                             "(comportamento antigo; faixa estadual estreita demais)")
     parser.add_argument("--nivel", action="store_true",
                         help="Força o rendimento em kg/ha (resposta aditiva). Por padrão o "
                              "alvo (log ou nível) vem de cultura.alvo_log.")
@@ -674,6 +821,9 @@ def main():
 
     # ---- 1. estima o modelo ----
     modelo = ModeloWithin(features, ano_ref, log_y=log_y).ajustar(df)
+    modo_residuo = "municipio" if args.residuo_municipio else "ano"
+    if modo_residuo == "ano":
+        modelo.calcular_residuos_fora_amostra(df)
     print("\n" + "-" * 70)
     print("COEFICIENTES (estimador within / efeitos fixos de município)")
     if log_y:
@@ -702,7 +852,8 @@ def main():
 
     proj_muni, proj_estado, municipios = projetar(
         df, modelo, anos_futuros, n_sim=args.n_sim, features=features,
-        area_proj=area_proj,
+        area_proj=area_proj, modo_residuo=modo_residuo,
+        rho_area=0.0 if args.residuo_municipio else RHO_AREA,
     )
     proj_muni.to_csv(DIR_SAIDA / "projecao_municipio.csv", index=False)
     proj_estado.to_csv(DIR_SAIDA / "projecao_estadual.csv", index=False)
@@ -765,6 +916,27 @@ def main():
         piv = (bt_estado.pivot_table(index="ano_teste", columns="metodo", values="erro_pct")
                .reindex(columns=["modelo", "so_tend", "persist"]).round(1))
         print(piv.to_string())
+
+        # ---- calibração da FAIXA (não só do ponto) ----
+        # Janela mais longa que o backtest pontual: cobertura com 8 anos é
+        # ruído puro (cada ano vale 12,5 pontos percentuais).
+        bt_prob = backtest_probabilistico(
+            df, features, ano_ref, cultura.ano_inicio_modelo + 5, log_y=log_y, n_sim=400,
+            modo_residuo=modo_residuo, rho_area=0.0 if args.residuo_municipio else RHO_AREA,
+            fora_amostra=not args.residuo_municipio,
+        )
+        if not bt_prob.empty:
+            print("\n" + "-" * 70)
+            print("CALIBRAÇÃO DA FAIXA P10–P90 (Monte Carlo com clima sorteado, walk-forward)")
+            print("-" * 70)
+            resumo_prob = bt_prob.groupby("variavel").agg(
+                anos=("ano_teste", "count"), cobertura=("dentro_p10_p90", "mean"),
+                pit_medio=("pit", "mean"), crps_rel_pct=("crps_rel_%", "mean"),
+                largura_rel_pct=("largura_rel_%", "mean"))
+            print(resumo_prob.round(3).to_string())
+            print("\n  Cobertura nominal = 0,80. PIT médio ~0,5 = sem viés; < 0,5 = o modelo"
+                  "\n  tende a SUPERestimar. Menos de 80 % = faixa estreita demais.")
+            bt_prob.to_csv(DIR_SAIDA / "backtest_probabilistico.csv", index=False)
 
         bt_muni.to_csv(DIR_SAIDA / "backtest_municipal.csv", index=False)
         bt_estado.to_csv(DIR_SAIDA / "backtest_estadual.csv", index=False)

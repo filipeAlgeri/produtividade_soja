@@ -114,6 +114,41 @@ A tendência log-linear amortecida por município bate a premissa simples de
 "média dos últimos 3 anos": MAPE 16,5 % → 13,4 %, e elimina o viés estadual de
 −5,3 % (a área plantada no RS cresce ~3 %/ano).
 
+### Calibração da faixa P10–P90 (backtest probabilístico)
+
+O backtest acima avalia o **ponto** com o clima observado. A faixa publicada
+no site é outra coisa: é o Monte Carlo com clima **sorteado**, feito antes da
+safra. `backtest_probabilistico()` (`projecao_clima.py`) refaz essa previsão
+para cada safra de 2013 a 2024 (12 anos; treina só com as anteriores) e
+verifica se o observado caiu dentro do P10–P90 — o nominal é 8 em 10.
+
+Dois defeitos encontrados e corrigidos no Monte Carlo:
+
+1. **Resíduo sorteado município a município.** Somados ~400 municípios, os
+   choques independentes se cancelavam e o choque não-climático do *estado*
+   (o ano ruim que atinge todo mundo) sumia da faixa. Agora cada simulação
+   sorteia o vetor de resíduos de **um mesmo ano histórico** para todos os
+   municípios. Idem para a área: o erro de área passou a ter uma parte comum
+   ao estado (`RHO_AREA = 0,75`).
+2. **Resíduo dentro da amostra.** O ajuste já "viu" o ano, então o resíduo
+   subestima o erro de previsão (e ignora a incerteza dos coeficientes).
+   Agora são resíduos **fora da amostra** (*leave-one-year-out*).
+
+| Cultura | Cobertura rend. (antes → depois) | CRPS rend. (% do obs.) | Cobertura produção | CRPS produção |
+|---|---|---|---|---|
+| Soja | 67 % → 67 % | 22,1 → 21,9 | 67 % → 75 % | 22,5 → 21,8 |
+| Milho | 67 % → 67 % | 24,2 → 23,2 | 42 % → 75 % | 26,8 → 22,8 |
+| Trigo | **17 %** → 58 % | 31,5 → 27,1 | 25 % → 42 % | 41,7 → 34,0 |
+
+O CRPS (erro da distribuição inteira; menor é melhor) melhora nas seis
+combinações. Mas a faixa **continua estreita demais**: no rendimento, 23 das 36
+safras testadas caíram dentro (64 %, contra 80 % nominais). As safras perdidas
+da soja e do milho são as secas de 2019/20, 2021/22 e 2022/23, todas **abaixo**
+do P10 — a cauda de quebra é curta porque o próprio modelo subestima a resposta
+a seca severa (ver Limitações) e porque três secas em quatro anos é raro na
+janela de cenários. O milho ainda tem viés (PIT médio ~0,31: superestima). O
+site passou a mostrar essa contagem por cultura, em vez de só afirmar "80 %".
+
 ---
 
 ## 4. O que não funcionou

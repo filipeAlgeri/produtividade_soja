@@ -17,8 +17,10 @@ const REPO = "https://github.com/filipeAlgeri/produtividade_soja/blob/main/relat
         1.000 cenários de clima tirados de anos reais. A linha tracejada é o
         resultado <strong>mais provável</strong> (mediana); a faixa sombreada
         mostra onde caem <strong>8 de cada 10 cenários</strong>. Logo abaixo de
-        cada gráfico, mostramos quanto o modelo errou em safras passadas, para você
-        avaliar se dá para confiar nele.
+        cada gráfico, mostramos quanto o modelo errou em safras passadas — e
+        quantas vezes o colhido de fato caiu dentro da faixa —, para você avaliar
+        se dá para confiar nele. Resumo honesto: em secas fortes o resultado
+        real já ficou abaixo até do cenário pessimista.
       </p>
     </div>
 
@@ -35,6 +37,13 @@ const REPO = "https://github.com/filipeAlgeri/produtividade_soja/blob/main/relat
           Barra acima de zero = previu mais do que foi colhido.
         </p>
         <div class="cartao"><div class="grafico pequeno" id={`grafico-backtest-${c.slug}`}></div></div>
+
+        <h3>A faixa de incerteza acerta?</h3>
+        <p class="legenda" id={`resumo-calibracao-${c.slug}`}>
+          Faixa que o modelo teria publicado <em>antes</em> de cada safra (sem
+          saber o clima que viria) e o rendimento que de fato foi colhido.
+        </p>
+        <div class="cartao"><div class="grafico pequeno" id={`grafico-calibracao-${c.slug}`}></div></div>
         <p class="legenda">
           Leitura completa, com a evolução ano a ano: <a href={`${REPO}/${c.relatorio}`} target="_blank" rel="noopener">{c.relatorio}</a>.
         </p>
@@ -51,10 +60,11 @@ const REPO = "https://github.com/filipeAlgeri/produtividade_soja/blob/main/relat
 
 <script>
   import { montarPrevisao } from "../lib/graficos/previsao.js";
-  import { montarBacktest } from "../lib/graficos/backtest.js";
+  import { montarBacktest, montarCalibracao } from "../lib/graficos/backtest.js";
 
   for (const cultura of ["soja", "milho", "trigo"]) {
     montarPrevisao(`grafico-previsao-${cultura}`, cultura);
     montarBacktest(`grafico-backtest-${cultura}`, cultura, `resumo-backtest-${cultura}`);
+    montarCalibracao(`grafico-calibracao-${cultura}`, cultura, `resumo-calibracao-${cultura}`);
   }
 </script>
