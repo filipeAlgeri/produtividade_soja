@@ -270,22 +270,37 @@ table.tabela-dados th:first-child, table.tabela-dados td:first-child {
 }
 table.tabela-dados thead th {
   background: var(--cor-primaria-clara);
-  cursor: pointer;
-  user-select: none;
   position: sticky;
   top: 0;
 }
 /* ⇅ discreto em toda coluna clicável -- sem isso, "ordenar clicando no
-   cabeçalho" não é óbvio (só o cursor:pointer não é uma pista suficiente). */
-table.tabela-dados thead th::after {
+   cabeçalho" não é óbvio (só o cursor:pointer não é uma pista suficiente).
+   Só nas tabelas que ordenam de verdade (.ordenavel). */
+table.tabela-dados.ordenavel thead th { cursor: pointer; user-select: none; }
+table.tabela-dados.ordenavel thead th::after {
   content: " ⇅";
   opacity: 0.35;
   font-size: 0.8em;
 }
-table.tabela-dados thead th.ordenado::after { opacity: 1; }
-table.tabela-dados thead th.ordenado.asc::after { content: " ▴"; }
-table.tabela-dados thead th.ordenado.desc::after { content: " ▾"; }
+table.tabela-dados.ordenavel thead th.ordenado::after { opacity: 1; }
+table.tabela-dados.ordenavel thead th.ordenado.asc::after { content: " ▴"; }
+table.tabela-dados.ordenavel thead th.ordenado.desc::after { content: " ▾"; }
 table.tabela-dados tbody tr:hover { background: var(--cor-primaria-clara); }
+table.tabela-dados tbody tr.clicavel { cursor: pointer; }
+table.tabela-dados tbody tr.clicavel:focus-visible { outline: 2px solid var(--cor-primaria); outline-offset: -2px; }
+
+/* Previsão do município selecionado (página de cultura) */
+.previsao-municipio {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+  align-items: baseline;
+  margin-bottom: 0.75rem;
+  font-size: 0.92rem;
+  color: var(--cor-texto-suave);
+}
+.previsao-municipio .numero { font-size: 1.35rem; font-weight: 700; color: var(--cor-texto); }
+.previsao-municipio:empty { display: none; }
 
 /* ----------------------------------------------------------------- misc */
 
@@ -329,3 +344,5 @@ table.tabela-dados tbody tr:hover { background: var(--cor-primaria-clara); }
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 1.5rem;
 }
+
+.bloco-curto { margin-top: 0.75rem; }

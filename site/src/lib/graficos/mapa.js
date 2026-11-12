@@ -1,8 +1,10 @@
 // Mapa coroplético dos municípios do RS (site/CONTRATO.md: geo/municipios_rs.geojson
 // + serie/<cultura>.json). Reaproveita o ECharts já carregado pelo site (sem lib
 // de mapa nova) -- ver base.js para o registro de MapChart/GeoComponent/VisualMap.
-import { echarts, observarRedimensionamento, coresTema } from "./base.js";
+import { echarts, aoMudarTema, observarRedimensionamento, coresTema } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
+import { fmtProb } from "../formato.js";
+import { previsaoMunicipalAtual } from "../previsaoAtual.js";
 
 const NOME_MAPA = "RS-municipios";
 let malhaRegistrada = null;
@@ -28,7 +30,24 @@ export const METRICAS_MAPA = {
   rendimento_kg_ha: { rotulo: "Rendimento (kg/ha)" },
   producao_t: { rotulo: "Produção (t)" },
   area_colhida_ha: { rotulo: "Área colhida (ha)" },
+  // previsão da safra em curso (previsoes/<cultura>.json -> municipal) -- o
+  // seletor de ano não se aplica a estas
+  previsao_rend_p50: { rotulo: "Previsão: rendimento mais provável (kg/ha)", previsao: "rend_p50" },
+  previsao_prob_quebra: {
+    rotulo: "Previsão: chance de quebra (>20% abaixo do mais provável)",
+    previsao: "prob_quebra_20", fmt: fmtProb,
+  },
 };
+
+/** Linhas {codigo, valor} do mapa para uma métrica de previsão (safra em curso). */
+async function linhasPrevisao(cultura, campo) {
+  const previsoes = await buscarJSON(`/data/previsoes/${cultura}.json`);
+  const { ano, linhas, nowcast } = previsaoMunicipalAtual(cultura, previsoes);
+  return {
+    ano, nowcast,
+    linhas: linhas.filter((d) => d[campo] != null).map((d) => ({ codigo: d.codigo, valor: d[campo] })),
+  };
+}
 
 // Rampa sequencial (uma cor por cultura, clara -> escura) na mesma família de
 // matiz da linha já usada nos outros gráficos (CORES_CULTURA em base.js) --
@@ -48,6 +67,13 @@ const RAMPAS_SEQUENCIAIS = {
     claro: ["#eaeff8", "#a8bede", "#4c72b0", "#28406e"],
     escuro: ["#1f2836", "#3f5c8f", "#6a90cc", "#b7cef0"],
   },
+};
+
+// Risco é uma grandeza "ruim quando alta": rampa de alerta (amarelo-claro ->
+// vermelho), independente da cultura -- verde escuro leria como "bom".
+const RAMPA_RISCO = {
+  claro: ["#fff5e0", "#f6c27a", "#e0702a", "#9e2a1c"],
+  escuro: ["#3a2e1c", "#a8561f", "#e8763a", "#ffb4a0"],
 };
 
 function ehModoEscuro() {
@@ -110,28 +136,37 @@ let instancia = null;
 
 /** Mapa coroplético de UM ano/métrica, para todos os municípios do RS.
  *  Redesenha a mesma instância se chamado de novo (troca de ano/métrica). */
-export async function montarMapaMunicipios(elId, cultura, ano, metrica = "rendimento_kg_ha") {
+export async function montarMapaMunicipios(elId, cultura, ano, metrica = "rendimento_kg_ha", aoClicar = null) {
   const el = document.getElementById(elId);
   try {
-    const [serie, municipios] = await Promise.all([
-      buscarJSON(`/data/serie/${cultura}.json`),
+    const def = METRICAS_MAPA[metrica];
+    const [municipios, fonte] = await Promise.all([
       buscarJSON("/data/municipios.json"),
+      def.previsao
+        ? linhasPrevisao(cultura, def.previsao)
+        : buscarJSON(`/data/serie/${cultura}.json`).then((serie) => ({
+          linhas: serie
+            .filter((d) => d.ano === Number(ano) && d[metrica] != null)
+            .map((d) => ({ codigo: d.codigo, valor: d[metrica] })),
+        })),
     ]);
     await registrarMalha(municipios);
     const nomePorCodigo = new Map(municipios.map((m) => [m.codigo, m.nome]));
-    const linhasAno = serie.filter((d) => d.ano === Number(ano));
-    const dados = linhasAno
-      .filter((d) => d[metrica] != null)
-      .map((d) => ({ name: nomePorCodigo.get(d.codigo), value: d[metrica] }))
+    const codigoPorNome = new Map(municipios.map((m) => [m.nome, m.codigo]));
+    const dados = fonte.linhas
+      .map((d) => ({ name: nomePorCodigo.get(d.codigo), value: d.valor }))
       .filter((d) => d.name);
+    const fmtValor = def.fmt ?? ((v) => v.toLocaleString("pt-BR", { maximumFractionDigits: 0 }));
 
     const c = coresTema();
-    const rampa = RAMPAS_SEQUENCIAIS[cultura][ehModoEscuro() ? "escuro" : "claro"];
+    const modo = ehModoEscuro() ? "escuro" : "claro";
+    const rampa = def.previsao === "prob_quebra_20" ? RAMPA_RISCO[modo] : RAMPAS_SEQUENCIAIS[cultura][modo];
     const valores = dados.map((d) => d.value);
     const min = valores.length ? Math.min(...valores) : 0;
     const max = valores.length ? Math.max(...valores) : 1;
 
     if (!instancia) instancia = echarts.init(el);
+    aoMudarTema(el, () => montarMapaMunicipios(elId, cultura, ano, metrica, aoClicar));
     ativarGuardaDeZoom(el);
 
     instancia.setOption({
@@ -145,16 +180,19 @@ export async function montarMapaMunicipios(elId, cultura, ano, metrica = "rendim
         // confine ter efeito perfeito (ver posicionarTooltip abaixo).
         confine: true,
         position: posicionarTooltip,
-        formatter: (p) => `${p.name}<br>${METRICAS_MAPA[metrica].rotulo}: ${p.value == null ? "sem dado" : p.value.toLocaleString("pt-BR")}`,
+        formatter: (p) => `${p.name}<br>${def.rotulo}: ${p.value == null || Number.isNaN(p.value) ? "sem dado" : fmtValor(p.value)}` +
+          (aoClicar ? `<br><span style="opacity:.7">Clique para ver o município</span>` : ""),
       },
       visualMap: {
-        min, max, text: ["", ""], calculable: false,
+        // rótulos nas pontas da barra de cor (sem eles, a escala não diz nada)
+        min, max, text: [fmtValor(max), fmtValor(min)], calculable: false,
+        itemHeight: 120,
         inRange: { color: rampa },
         left: "left", bottom: 10,
         textStyle: { color: c.textoSuave },
       },
       series: [{
-        name: METRICAS_MAPA[metrica].rotulo,
+        name: def.rotulo,
         type: "map",
         map: NOME_MAPA,
         roam: true,
@@ -170,7 +208,15 @@ export async function montarMapaMunicipios(elId, cultura, ano, metrica = "rendim
         data: dados,
       }],
     }, true);
+    instancia.off("click");
+    if (aoClicar) {
+      instancia.on("click", (p) => {
+        const codigo = codigoPorNome.get(p.name);
+        if (codigo) aoClicar(codigo);
+      });
+    }
     observarRedimensionamento(instancia, el);
+    return { anoPrevisao: fonte.ano ?? null, nowcast: fonte.nowcast ?? null };
   } catch (erro) {
     mostrarErro(el, erro);
   }

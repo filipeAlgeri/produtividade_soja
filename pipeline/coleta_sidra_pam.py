@@ -38,7 +38,7 @@ UF_RS = 43  # código do IBGE para o Rio Grande do Sul
 BASE_URL = "https://apisidra.ibge.gov.br/values"
 
 ANO_INICIO = 2000
-ANO_FIM = 2024
+ANO_FIM = 2025
 
 
 def montar_url(ano: int, categoria: int) -> str:

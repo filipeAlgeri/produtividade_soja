@@ -150,6 +150,9 @@ class Cultura:
     alvo_log: bool = True                  # modela log(rendimento) (resposta multiplicativa); --nivel força o aditivo
     testar_preco: bool = False             # projeção imprime backtest com preço real nas features de rendimento
     testar_oni: bool = False               # projeção imprime backtest com oni_son nas features de rendimento
+    # Tendência com "joelho" (projecao_clima.K_TENDENCIA_RECENTE): os últimos K
+    # anos do treino ganham inclinação própria. None = tendência linear única.
+    k_tendencia_recente: int | None = None
 
     # ------------------------------------------------------------------
     # Convenção de nomes de arquivo (clima é compartilhado, sem prefixo)
@@ -192,6 +195,11 @@ class Cultura:
     @property
     def path_painel_features(self) -> str:
         return str(DIR_PAINEL / f"painel_{self.slug}_clima_features.csv")
+
+    @property
+    def path_painel_features_nasa_power(self) -> str:
+        """Mesmo painel, com o clima da NASA POWER (features_intrasafra.py --fonte nasa_power)."""
+        return str(DIR_PAINEL / f"painel_{self.slug}_clima_features_nasa_power.csv")
 
     @property
     def path_preco_real(self) -> str:
@@ -240,6 +248,8 @@ SOJA = Cultura(
     limiar_dia_calor_c=34.0,
     limiar_mes_seco_mm=60,
     ano_inicio_modelo=2008,
+    # backtest 2017-2024: RMSE 648 -> 633, viés +117 -> +30 kg/ha, CRPS da faixa 22,0 -> 20,4 %
+    k_tendencia_recente=6,
     regime_area="expansao",
     conjuntos_features=_conjuntos_features_verao(janela_critica="jan-fev", janela_ampla="dez-fev"),
 )
@@ -276,6 +286,13 @@ MILHO = Cultura(
     limiar_dia_calor_c=32.0,
     limiar_mes_seco_mm=60,
     ano_inicio_modelo=2008,
+    # Joelho NÃO adotado no milho: no backtest 2017-2024 ele ganha com folga
+    # (RMSE 2.236 -> 1.886, viés +891 -> +212), mas erra as duas safras novas
+    # conferidas na CONAB (2024/25 e 2025/26) em -22 a -31 %, fora da faixa,
+    # para K = 6, 8 ou 10; a tendência linear acerta (-4 % e -2 %). O joelho
+    # absorve como "queda de patamar" a quebra das secas 2020-2023 que o clima
+    # do modelo subestima. Ver RELATORIO_milho.md.
+    k_tendencia_recente=None,
     regime_area="declinio",
     conjuntos_features=_conjuntos_features_verao(janela_critica="dez-jan", janela_ampla="nov-jan"),
 )

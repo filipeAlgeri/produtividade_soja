@@ -122,12 +122,18 @@ entre estações — mesma lógica de `pipeline/eda_clima.py`.
 
 ```json
 {
-  "estadual": [{"ano": 2024, "area_colhida_ha_p50": ..., "rend_ponderado_p10/p50/p90": ..., "prod_t_p10/p50/p90": ...}, ...],
-  "municipal": [{"codigo": ..., "ano": 2024, "area_colhida_ha_p50": ..., "rend_p10/p50/p90": ..., "prod_t_p10/p50/p90": ...}, ...],
+  "estadual": [{"ano": 2024, "area_colhida_ha_p50": ..., "rend_ponderado_p10/p50/p90": ..., "prod_t_p10/p50/p90": ..., "prob_quebra_20": ...}, ...],
+  "municipal": [{"codigo": ..., "ano": 2024, "area_colhida_ha_p50": ..., "rend_p10/p50/p90": ..., "prod_t_p10/p50/p90": ..., "prob_quebra_20": ...}, ...],
   "backtest": {
     "rendimento_por_metodo": [{"metodo": "modelo|so_tend|persist", "rmse": ..., "mae": ..., "vies": ...}, ...],
     "producao_estadual_por_ano": [{"ano": 2016, "metodo": "...", "erro_pct": ...}, ...],
-    "area_por_metodo": [{"metodo": "tendencia|media_3anos", "mape_pct": ..., "erro_estadual_pct": ...}]
+    "area_por_metodo": [{"metodo": "tendencia|media_3anos", "mape_pct": ..., "erro_estadual_pct": ...}],
+    "calibracao": {                       // opcional (adicionado na v1.1.0)
+      "rendimento|producao": {
+        "anos_testados": 12, "anos_dentro_da_faixa": 8, "ano_inicio": 2013, "ano_fim": 2024, "cobertura_municipal_media": 0.76,
+        "por_ano": [{"ano": 2013, "p10": ..., "p50": ..., "p90": ..., "obs": ..., "dentro_p10_p90": true}, ...]
+      }
+    }
   }
 }
 ```
@@ -136,6 +142,34 @@ Direto de `resultados/projecao/{cultura}/*.csv` (projeção + backtest walk-
 forward já rodados pelo pipeline — `build_dados.py` não recalcula nada).
 `rendimento_por_metodo` é a média do backtest por método em todos os anos de
 teste; ver `relatorios/RELATORIO*.md` para a leitura completa por safra.
+
+`prob_quebra_20` (0–1, v1.1.0): fração dos cenários Monte Carlo em que o
+rendimento fica mais de 20 % abaixo da mediana projetada (P50) — a "chance de
+quebra" mostrada no site.
+
+`calibracao` vem de `backtest_probabilistico.csv`: para cada safra de teste o
+modelo é treinado só com as safras anteriores e roda o Monte Carlo completo
+com clima **sorteado** (como numa previsão real); registra a faixa P10–P90
+prevista para o estado e se o valor observado caiu dentro dela. É o que
+permite ao site dizer, com base em dado, quantas safras passadas a faixa
+acertou — em vez de só afirmar a cobertura nominal de 80 %.
+`conferencia_conab` (opcional, v1.2.0): safras que o modelo projetou **sem ter
+visto** (ano > último ano do SIDRA) e que a CONAB já estimou — `{razao_sidra_conab,
+anos_razao, por_ano: [{ano, conab_kg_ha, equivalente_sidra_kg_ha, p10, p50, p90,
+dentro_p10_p90, erro_p50_pct}]}`. O rendimento da CONAB é levado à escala do
+SIDRA pela razão média SIDRA/CONAB dos últimos 10 anos com as duas fontes.
+
+`nowcast` (opcional, v1.3.0, no nível de cima do JSON, ao lado de
+`estadual`): previsão **durante a safra** com o clima já observado
+(`pipeline/nowcast.py`, clima NASA POWER) — `{corte, fracao_observada, modo,
+estadual: [...mesmos campos de estadual...], municipal: [...],
+backtest: {corte_mes_dia, por_metodo: [{metodo: "climatologia"|"nowcast", anos,
+erro_abs_p50_pct, cobertura, crps_rel_pct}]}}`. Só existe quando o pipeline
+gerou `nowcast_estadual.csv` para a safra em curso; o site mostra a data de
+corte junto.
+
+`cobertura_municipal_media` é a mesma conta no nível do município (fração
+dos municípios com o colhido dentro da própria faixa, média entre as safras).
 
 ## `geo/municipios_rs.geojson`
 

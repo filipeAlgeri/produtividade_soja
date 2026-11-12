@@ -1,4 +1,8 @@
 ---
+import { periodoHistorico } from "../lib/periodo";
+import { lerDado } from "../lib/dadosBuild";
+import { fmtInt, fmtMilhoes, anoSafra, CORES_CULTURA } from "../lib/formato.js";
+const periodo = periodoHistorico();
 interface Props {
   slug: "soja" | "milho" | "trigo";
 }
@@ -25,6 +29,11 @@ const INFO: Record<string, { nome: string; janela: string; risco: string; area: 
   },
 };
 const info = INFO[slug];
+
+// "Números do último ano" no HTML do build (não muda entre visitas).
+const estadual = lerDado<any[]>(`estadual/${slug}.json`);
+const ultimo = estadual?.at(-1) ?? null;
+const cor = CORES_CULTURA[slug];
 ---
 
 <section class="bloco">
@@ -33,13 +42,30 @@ const info = INFO[slug];
   </div>
 </section>
 
-<section class="bloco grade-culturas" id="numeros-recentes" aria-label="Números do último ano disponível">
-  <div class="cartao"><p class="carregando">Carregando números recentes…</p></div>
+<section class="bloco grade-culturas" id="numeros-recentes" aria-label="Números do último ano disponível" data-pronto={ultimo ? "1" : undefined}>
+  {ultimo ? (
+    <>
+      <div class="card-cultura" style={`--cor-linha:${cor}`}>
+        <p class="rotulo">Área colhida · safra {anoSafra(slug, ultimo.ano)}</p>
+        <p class="numero">{fmtMilhoes(ultimo.area_colhida_ha)} <small>ha</small></p>
+      </div>
+      <div class="card-cultura" style={`--cor-linha:${cor}`}>
+        <p class="rotulo">Produção · safra {anoSafra(slug, ultimo.ano)}</p>
+        <p class="numero">{fmtMilhoes(ultimo.producao_t)} <small>t</small></p>
+      </div>
+      <div class="card-cultura" style={`--cor-linha:${cor}`}>
+        <p class="rotulo">Rendimento médio · safra {anoSafra(slug, ultimo.ano)}</p>
+        <p class="numero">{fmtInt(ultimo.rendimento_kg_ha)} <small>kg/ha</small></p>
+      </div>
+    </>
+  ) : (
+    <div class="cartao"><p class="carregando">Carregando números recentes…</p></div>
+  )}
 </section>
 
 <section class="bloco">
   <h2>Série histórica estadual</h2>
-  <p class="legenda">Área colhida e rendimento médio, Rio Grande do Sul, 2000–2024.</p>
+  <p class="legenda">Área colhida e rendimento médio, Rio Grande do Sul, {periodo}.</p>
   <div class="cartao"><div class="grafico" id="grafico-serie-estadual"></div></div>
 </section>
 
@@ -56,26 +82,31 @@ const info = INFO[slug];
   </div>
 </section>
 
-<section class="bloco">
+<section class="bloco" id="secao-municipio">
   <h2>Por município</h2>
+  <p class="legenda">Histórico e previsão das próximas safras. Dica: clique num município no mapa ou na tabela abaixo para vê-lo aqui — e compartilhe o link, que já leva o município escolhido.</p>
   <div class="controles">
     <label for="seletor-municipio">Município</label>
     <select id="seletor-municipio"><option>Carregando…</option></select>
+    <button type="button" class="botao" id="csv-municipio">Baixar dados do município (CSV)</button>
   </div>
+  <div class="previsao-municipio" id="previsao-municipio" aria-live="polite"></div>
   <div class="cartao"><div class="grafico" id="grafico-serie-municipal"></div></div>
 </section>
 
 <section class="bloco">
   <h2>Mapa por município</h2>
-  <p class="legenda">Todos os municípios do RS no ano selecionado — mesma base de dados da tabela abaixo.</p>
+  <p class="legenda" id="legenda-mapa">Todos os municípios do RS na safra selecionada — mesma base de dados da tabela abaixo.</p>
   <div class="controles">
-    <label for="seletor-ano-mapa">Ano</label>
+    <label for="seletor-ano-mapa">Safra</label>
     <select id="seletor-ano-mapa"><option>Carregando…</option></select>
     <label for="seletor-metrica-mapa">Indicador</label>
     <select id="seletor-metrica-mapa">
       <option value="rendimento_kg_ha">Rendimento (kg/ha)</option>
       <option value="producao_t">Produção (t)</option>
       <option value="area_colhida_ha">Área colhida (ha)</option>
+      <option value="previsao_rend_p50">Previsão: rendimento mais provável</option>
+      <option value="previsao_prob_quebra">Previsão: chance de quebra</option>
     </select>
   </div>
   <div class="cartao"><div class="grafico grande" id="mapa-municipios"></div></div>
@@ -83,17 +114,19 @@ const info = INFO[slug];
 
 <section class="bloco">
   <h2>Todos os municípios</h2>
-  <p class="legenda">Ano mais recente disponível para cada município (varia conforme a cobertura do SIDRA).</p>
+  <p class="legenda">Safra mais recente disponível para cada município (varia conforme a cobertura do SIDRA).</p>
   <div class="controles">
     <label for="busca-municipio">Buscar</label>
     <input type="search" id="busca-municipio" placeholder="nome do município…" />
+    <button type="button" class="botao" id="csv-tabela">Baixar esta tabela (CSV)</button>
+    <button type="button" class="botao" id="csv-serie-completa">Série completa + previsões (CSV)</button>
   </div>
   <div class="tabela-caixa">
-    <table class="tabela-dados" id="tabela-municipios">
+    <table class="tabela-dados ordenavel" id="tabela-municipios">
       <thead>
         <tr>
           <th class="ordenado asc">Município</th>
-          <th>Último ano</th>
+          <th>Última safra</th>
           <th>Área colhida (ha)</th>
           <th>Produção (t)</th>
           <th>Rendimento (kg/ha)</th>
@@ -110,36 +143,42 @@ const info = INFO[slug];
 </script>
 <script>
   import { montarSerieEstadual, montarValorProducao, montarPreco } from "../lib/graficos/estadual.js";
-  import { montarSerieMunicipal, buscarSerieMunicipal } from "../lib/graficos/municipal.js";
+  import { montarSerieMunicipal, buscarSerieMunicipal, buscarPrevisaoMunicipio } from "../lib/graficos/municipal.js";
   import { montarMapaMunicipios } from "../lib/graficos/mapa.js";
   import { montarTabelaMunicipios } from "../lib/tabela.js";
   import { buscarJSON } from "../lib/dados.js";
-  import { fmtInt, fmtMilhoes, NOMES_CULTURA, CORES_CULTURA } from "../lib/formato.js";
+  import { quandoVisivel } from "../lib/visivel.js";
+  import { baixarCSV, colunasSerie, colunasPrevisao } from "../lib/csv.js";
+  import { previsaoMunicipalAtual, rotuloAtualizacao } from "../lib/previsaoAtual.js";
+  import {
+    fmtInt, fmtMilhoes, fmtProb, CORES_CULTURA, anoSafra, rotuloSafra, textoFaixa,
+  } from "../lib/formato.js";
 
   const cultura = window.__CULTURA__;
 
+  // Topo da página: só os JSONs estaduais (~1 KB cada).
   montarSerieEstadual("grafico-serie-estadual", cultura);
   montarValorProducao("grafico-valor", cultura);
   montarPreco("grafico-preco", cultura);
-  montarTabelaMunicipios("tabela-municipios", "busca-municipio", cultura);
 
   async function montarNumerosRecentes() {
     const el = document.getElementById("numeros-recentes");
+    if (el.dataset.pronto) return; // já veio renderizado do build
     try {
       const serie = await buscarJSON(`/data/estadual/${cultura}.json`);
       const ultimo = serie[serie.length - 1];
       const cor = CORES_CULTURA[cultura];
       el.innerHTML = `
         <div class="card-cultura" style="--cor-linha:${cor}">
-          <p class="rotulo">Área colhida (${ultimo.ano})</p>
+          <p class="rotulo">Área colhida · safra ${anoSafra(cultura, ultimo.ano)}</p>
           <p class="numero">${fmtMilhoes(ultimo.area_colhida_ha)} <small>ha</small></p>
         </div>
         <div class="card-cultura" style="--cor-linha:${cor}">
-          <p class="rotulo">Produção (${ultimo.ano})</p>
+          <p class="rotulo">Produção · safra ${anoSafra(cultura, ultimo.ano)}</p>
           <p class="numero">${fmtMilhoes(ultimo.producao_t)} <small>t</small></p>
         </div>
         <div class="card-cultura" style="--cor-linha:${cor}">
-          <p class="rotulo">Rendimento médio (${ultimo.ano})</p>
+          <p class="rotulo">Rendimento médio · safra ${anoSafra(cultura, ultimo.ano)}</p>
           <p class="numero">${fmtInt(ultimo.rendimento_kg_ha)} <small>kg/ha</small></p>
         </div>`;
     } catch (erro) {
@@ -149,8 +188,49 @@ const info = INFO[slug];
   }
   montarNumerosRecentes();
 
+  // ---------------------------------------------------------------- município
+  // Município escolhido vive na URL (?municipio=<código IBGE>) -- o link
+  // compartilhado abre direto nele.
+  const seletor = document.getElementById("seletor-municipio");
+  const codigoDaURL = () => Number(new URLSearchParams(location.search).get("municipio")) || null;
+  let seletorPronto = null;
+
+  async function mostrarPrevisaoMunicipio(codigo) {
+    const el = document.getElementById("previsao-municipio");
+    try {
+      const previsoes = await buscarJSON(`/data/previsoes/${cultura}.json`);
+      const atual = previsaoMunicipalAtual(cultura, previsoes);
+      const p = atual.linhas.find((d) => d.codigo === Number(codigo));
+      if (!p) {
+        el.innerHTML = `<span>Sem previsão para este município (série curta demais no histórico).</span>`;
+        return;
+      }
+      const atualizacao = atual.nowcast ? ` <small>(${rotuloAtualizacao(atual.nowcast)})</small>` : "";
+      el.innerHTML = `
+        <span>Previsão · ${rotuloSafra(cultura, p.ano)}${atualizacao}: <span class="numero">${fmtInt(p.rend_p50)}</span> kg/ha</span>
+        <span>${textoFaixa(p.rend_p10, p.rend_p90)}</span>
+        ${p.prob_quebra_20 != null ? `<span>Chance de quebra (&gt;20% abaixo do mais provável): <strong>${fmtProb(p.prob_quebra_20)}</strong></span>` : ""}`;
+    } catch (erro) {
+      console.error(erro);
+      el.innerHTML = "";
+    }
+  }
+
+  function selecionarMunicipio(codigo, { rolar = false, atualizarURL = true } = {}) {
+    if (!codigo) return;
+    seletor.value = String(codigo);
+    if (seletor.value !== String(codigo)) return; // município sem dado nesta cultura
+    montarSerieMunicipal("grafico-serie-municipal", cultura, codigo);
+    mostrarPrevisaoMunicipio(codigo);
+    if (atualizarURL) {
+      const url = new URL(location.href);
+      url.searchParams.set("municipio", String(codigo));
+      history.replaceState(null, "", url);
+    }
+    if (rolar) document.getElementById("secao-municipio").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   async function montarSeletorMunicipio() {
-    const seletor = document.getElementById("seletor-municipio");
     try {
       const [municipios, serie] = await Promise.all([
         buscarJSON("/data/municipios.json"),
@@ -160,30 +240,60 @@ const info = INFO[slug];
       const comDado = new Set(serie.map((d) => d.codigo));
       const disponiveis = municipios.filter((m) => comDado.has(m.codigo));
 
-      // Destaque inicial: o município com maior produção no ano mais recente.
+      // Destaque inicial: o da URL; senão, o de maior produção no ano mais recente.
       const ultimoAno = Math.max(...serie.map((d) => d.ano));
       const destaque = serie.filter((d) => d.ano === ultimoAno).sort((a, b) => (b.producao_t ?? 0) - (a.producao_t ?? 0))[0];
 
       seletor.innerHTML = disponiveis.map((m) => `<option value="${m.codigo}">${m.nome}</option>`).join("");
-      seletor.value = String(destaque?.codigo ?? disponiveis[0]?.codigo ?? "");
-      seletor.addEventListener("change", () => montarSerieMunicipal("grafico-serie-municipal", cultura, seletor.value));
-      if (seletor.value) montarSerieMunicipal("grafico-serie-municipal", cultura, seletor.value);
+      seletor.addEventListener("change", () => selecionarMunicipio(Number(seletor.value)));
+      const daURL = codigoDaURL();
+      const inicial = daURL && comDado.has(daURL) ? daURL : destaque?.codigo ?? disponiveis[0]?.codigo;
+      selecionarMunicipio(inicial, { atualizarURL: Boolean(daURL) });
     } catch (erro) {
       console.error(erro);
       seletor.innerHTML = `<option>Erro ao carregar municípios</option>`;
     }
   }
-  montarSeletorMunicipio();
+  // Com ?municipio= na URL, quem abriu o link quer ver o município: monta já.
+  const abrirMunicipio = () => (seletorPronto ??= montarSeletorMunicipio());
+  if (codigoDaURL()) {
+    abrirMunicipio().then(() => document.getElementById("secao-municipio").scrollIntoView({ block: "start" }));
+  } else {
+    quandoVisivel(document.getElementById("secao-municipio"), abrirMunicipio);
+  }
 
+  // Clique no mapa/tabela: garante que o seletor existe, então seleciona e rola.
+  const irParaMunicipio = async (codigo) => {
+    await abrirMunicipio();
+    selecionarMunicipio(codigo, { rolar: true });
+  };
+
+  // -------------------------------------------------------------------- mapa
   async function montarMapa() {
     const seletorAno = document.getElementById("seletor-ano-mapa");
     const seletorMetrica = document.getElementById("seletor-metrica-mapa");
+    const legenda = document.getElementById("legenda-mapa");
+    const legendaPadrao = legenda.textContent;
     try {
-      const serie = await buscarSerieMunicipal(cultura);
+      const [serie, previsoes] = await Promise.all([
+        buscarSerieMunicipal(cultura),
+        buscarJSON(`/data/previsoes/${cultura}.json`),
+      ]);
+      const cobMuni = previsoes.backtest?.calibracao?.rendimento?.cobertura_municipal_media;
+      const coberturaMunicipal = cobMuni != null
+        ? ` Em safras passadas, a faixa de cada município conteve o colhido em ${Math.round(cobMuni * 100)}% dos casos (o ideal seria 80%) — bem menos nos anos de seca forte.`
+        : "";
       const anos = [...new Set(serie.map((d) => d.ano))].sort((a, b) => b - a);
-      seletorAno.innerHTML = anos.map((a) => `<option value="${a}">${a}</option>`).join("");
+      seletorAno.innerHTML = anos.map((a) => `<option value="${a}">${anoSafra(cultura, a)}</option>`).join("");
 
-      const redesenhar = () => montarMapaMunicipios("mapa-municipios", cultura, seletorAno.value, seletorMetrica.value);
+      const redesenhar = async () => {
+        const ehPrevisao = seletorMetrica.value.startsWith("previsao_");
+        seletorAno.disabled = ehPrevisao;
+        const r = await montarMapaMunicipios("mapa-municipios", cultura, seletorAno.value, seletorMetrica.value, irParaMunicipio);
+        legenda.textContent = ehPrevisao && r?.anoPrevisao
+          ? `Previsão para a ${rotuloSafra(cultura, r.anoPrevisao).toLowerCase()}${r.nowcast ? ` (${rotuloAtualizacao(r.nowcast)})` : ""}, por município. Clique num município para ver a faixa de incerteza dele.${coberturaMunicipal}`
+          : legendaPadrao;
+      };
       seletorAno.addEventListener("change", redesenhar);
       seletorMetrica.addEventListener("change", redesenhar);
       if (anos.length) redesenhar();
@@ -192,5 +302,39 @@ const info = INFO[slug];
       seletorAno.innerHTML = `<option>Erro ao carregar anos</option>`;
     }
   }
-  montarMapa();
+  quandoVisivel(document.getElementById("mapa-municipios"), montarMapa);
+
+  // ------------------------------------------------------------------ tabela
+  quandoVisivel(document.getElementById("tabela-municipios"), () =>
+    montarTabelaMunicipios("tabela-municipios", "busca-municipio", cultura, irParaMunicipio, "csv-tabela"));
+
+  // --------------------------------------------------------------------- CSV
+  async function nomesPorCodigo() {
+    const municipios = await buscarJSON("/data/municipios.json");
+    return new Map(municipios.map((m) => [m.codigo, m.nome]));
+  }
+  const slugNome = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+
+  document.getElementById("csv-municipio").addEventListener("click", async () => {
+    const codigo = Number(seletor.value);
+    if (!codigo) return;
+    const [nomes, serie, previsao] = await Promise.all([
+      nomesPorCodigo(), buscarSerieMunicipal(cultura), buscarPrevisaoMunicipio(cultura, codigo),
+    ]);
+    const hist = serie.filter((d) => d.codigo === codigo).sort((a, b) => a.ano - b.ano);
+    const nome = slugNome(nomes.get(codigo) ?? String(codigo));
+    // histórico e previsão num arquivo só: colunas da série + da previsão, cada
+    // linha preenche as suas (safras futuras só têm as de previsão)
+    const colunas = [...colunasSerie(cultura, nomes), ...colunasPrevisao(cultura, nomes).slice(3)];
+    baixarCSV(`${cultura}_${nome}.csv`, colunas, [...hist, ...previsao.filter((p) => !hist.some((h) => h.ano === p.ano))]);
+  });
+
+  document.getElementById("csv-serie-completa").addEventListener("click", async () => {
+    const [nomes, serie, { municipal }] = await Promise.all([
+      nomesPorCodigo(), buscarSerieMunicipal(cultura), buscarJSON(`/data/previsoes/${cultura}.json`),
+    ]);
+    const colunas = [...colunasSerie(cultura, nomes), ...colunasPrevisao(cultura, nomes).slice(3)];
+    const ordem = (a, b) => (nomes.get(a.codigo) ?? "").localeCompare(nomes.get(b.codigo) ?? "", "pt-BR") || a.ano - b.ano;
+    baixarCSV(`${cultura}_todos_municipios.csv`, colunas, [...serie, ...municipal].sort(ordem));
+  });
 </script>
