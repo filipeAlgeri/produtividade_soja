@@ -197,6 +197,11 @@ class Cultura:
         return str(DIR_PAINEL / f"painel_{self.slug}_clima_features.csv")
 
     @property
+    def path_painel_features_nasa_power(self) -> str:
+        """Mesmo painel, com o clima da NASA POWER (features_intrasafra.py --fonte nasa_power)."""
+        return str(DIR_PAINEL / f"painel_{self.slug}_clima_features_nasa_power.csv")
+
+    @property
     def path_preco_real(self) -> str:
         return f"preco_{self.slug}_real"      # nome da COLUNA de preço real no painel
 

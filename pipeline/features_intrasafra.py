@@ -54,6 +54,7 @@ from caminhos import DIR_CLIMA, DIR_AUX
 
 PATH_CLIMA_MENSAL = str(DIR_CLIMA / "inmet_rs_mensal.csv")
 PATH_CLIMA_DIARIO = str(DIR_CLIMA / "inmet_rs_diario.csv")   # opcional (etapa 2 com dado diário)
+PATH_NASA_DIARIO = str(DIR_CLIMA / "nasa_power_diario.csv")   # --fonte nasa_power (coleta_clima_nasa_power.py)
 PATH_UMIDADE_SOLO = str(DIR_CLIMA / "nasa_power_umidade_solo.csv")    # opcional (coleta_umidade_solo.py)
 PATH_PAREAMENTO = str(DIR_CLIMA / "pareamento_municipio_estacao.csv")
 
@@ -379,16 +380,45 @@ def features_umidade_solo(sm: pd.DataFrame, cultura) -> pd.DataFrame:
 # Montagem do painel
 # ---------------------------------------------------------------------------
 
-def montar_painel_features(cultura) -> pd.DataFrame:
+def mensal_de_diario(diario: pd.DataFrame) -> pd.DataFrame:
+    """Agrega um clima diário (formato inmet_rs_diario.csv) para o formato que
+    features_por_estacao_safra espera -- usado com a fonte NASA POWER, que só
+    tem o diário."""
+    d = diario.copy()
+    d["data"] = pd.to_datetime(d["data"])
+    d["ano"], d["mes"] = d["data"].dt.year, d["data"].dt.month
+    g = d.groupby(["codigo_estacao", "ano", "mes"])
+    m = g.agg(precip=("precip_dia", "sum"), tmean=("tmean_dia", "mean"),
+              tmin=("tmin_dia", "min"), tmax=("tmax_dia", "max"),
+              n=("precip_dia", "count")).reset_index()
+    return m[m["n"] >= 25].drop(columns="n")   # mês com dado quase completo
+
+
+def montar_painel_features(cultura, fonte: str = "inmet") -> pd.DataFrame:
+    """fonte="inmet" (padrão): estações do INMET. fonte="nasa_power": o mesmo
+    painel com o clima diário da NASA POWER nos pontos das estações, salvo em
+    cultura.path_painel_features_nasa_power (não sobrescreve o do INMET)."""
+    if fonte == "nasa_power":
+        return _montar_painel(cultura, fonte, path_saida=cultura.path_painel_features_nasa_power)
+    return _montar_painel(cultura, fonte, path_saida=cultura.path_painel_features)
+
+
+def _montar_painel(cultura, fonte: str, path_saida: str) -> pd.DataFrame:
     for p in (PATH_CLIMA_MENSAL, PATH_PAREAMENTO, cultura.path_sidra_limpo):
         if not Path(p).exists():
             raise FileNotFoundError(
                 f"Arquivo '{p}' não encontrado. Rode as etapas 1-3 do pipeline antes."
             )
 
-    print(f"Cultura: {cultura.nome}")
-    print("Carregando clima mensal do INMET...")
-    clima = carregar_clima_mensal(PATH_CLIMA_MENSAL)
+    print(f"Cultura: {cultura.nome}  |  fonte do clima: {fonte}")
+    diario_nasa = None
+    if fonte == "nasa_power":
+        print("Carregando clima diário da NASA POWER (mensal agregado do diário)...")
+        diario_nasa = pd.read_csv(PATH_NASA_DIARIO)
+        clima = mensal_de_diario(diario_nasa)
+    else:
+        print("Carregando clima mensal do INMET...")
+        clima = carregar_clima_mensal(PATH_CLIMA_MENSAL)
     print(f"  -> {clima['codigo_estacao'].nunique()} estações, "
           f"{clima['ano'].min()}-{clima['ano'].max()}")
 
@@ -396,9 +426,9 @@ def montar_painel_features(cultura) -> pd.DataFrame:
     feat = features_por_estacao_safra(clima, cultura)
     print(f"  -> {len(feat)} linhas estação/safra com janela crítica completa")
 
-    if Path(PATH_CLIMA_DIARIO).exists():
+    if diario_nasa is not None or Path(PATH_CLIMA_DIARIO).exists():
         print("Calculando índices diários (veranico, dias de calor, chuva forte)...")
-        diario = pd.read_csv(PATH_CLIMA_DIARIO)
+        diario = diario_nasa if diario_nasa is not None else pd.read_csv(PATH_CLIMA_DIARIO)
         feat_d = features_diarias_por_estacao_safra(diario, cultura)
         print(f"  -> {len(feat_d)} linhas estação/safra com cobertura diária suficiente")
         feat = feat.merge(feat_d, on=["codigo_estacao", "ano"], how="left")
@@ -440,10 +470,10 @@ def montar_painel_features(cultura) -> pd.DataFrame:
             preco_real(painel, ipca, cultura.path_preco_real), on="ano", how="left"
         )
 
-    painel.to_csv(cultura.path_painel_features, index=False)
+    painel.to_csv(path_saida, index=False)
 
     n_com_feat = painel["precip_critico_mm"].notna().sum()
-    print(f"\nPainel salvo: {cultura.path_painel_features} ({len(painel)} linhas, "
+    print(f"\nPainel salvo: {path_saida} ({len(painel)} linhas, "
           f"{n_com_feat} com features intra-safra)")
     print("\nColunas de features adicionadas:")
     extras = [c for c in feat.columns if c not in ("codigo_estacao", "ano")]
@@ -465,4 +495,8 @@ def montar_painel_features(cultura) -> pd.DataFrame:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Features climáticas intra-safra por janela fenológica")
     adicionar_argumento_cultura(parser)
-    montar_painel_features(get_cultura(parser.parse_args().cultura))
+    parser.add_argument("--fonte", choices=["inmet", "nasa_power"], default="inmet",
+                        help="Fonte do clima: estações do INMET (padrão) ou NASA POWER "
+                             "nos mesmos pontos (para o nowcast; ver coleta_clima_nasa_power.py)")
+    args = parser.parse_args()
+    montar_painel_features(get_cultura(args.cultura), fonte=args.fonte)

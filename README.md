@@ -79,6 +79,9 @@ caminhos abaixo são para `--cultura soja` (padrão); `<c>` = slug da cultura.
 
 opcional (fora do orquestrador):
    coleta_umidade_solo.py         -> dados/clima/nasa_power_umidade_solo.csv  (compartilhado; lido pela etapa 6)
+   coleta_clima_nasa_power.py     -> dados/clima/nasa_power_diario.csv  (clima diário NASA POWER nos pontos das estações;
+                                     atualizado com poucos dias de atraso -- base para previsão durante a safra.
+                                     features_intrasafra.py --fonte nasa_power gera painel_<c>_clima_features_nasa_power.csv)
    sintese_multicultura.py        -> resultados/sintese/*  (consolida soja + milho + trigo; roda após os 3 pipelines)
    validacao_emater.py            -> resultados/validacao/<c>/*  (SIDRA/PAM x Emater-RS/Ascar; lê dados/emater/<c>_rs_emater.csv)
    coleta_conab.py                -> dados/conab/<c>_rs_conab.csv  (lê dados/conab/<c>/{areaPlantadaUF,producaoUF,produtividadeUF}.xls, baixados à mão)
