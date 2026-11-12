@@ -500,6 +500,26 @@ python coleta_sidra_pam.py --cultura soja
 python eda_clima.py --cultura soja
 ```
 
+### 5. Atualização anual (nova safra no SIDRA/PAM)
+
+O IBGE publica a PAM do ano Y por volta de setembro/outubro de Y+1. Para
+incorporar uma safra nova sem baixar de novo os ~2,5 GB do INMET:
+
+```bash
+cd pipeline
+# clima: só o ano novo, mesclado nos CSVs existentes
+python coleta_inmet_rs.py --ano-inicio 2025 --ano-fim 2025 --incremental
+# produção: a série inteira é leve (API do SIDRA)
+for c in soja milho trigo; do python coleta_sidra_pam.py --cultura $c --ano-fim 2025; done
+# pareamento, painel, features, modelo e projeção (etapas 3–7) das 3 culturas
+python executar_pipeline.py --todas --a-partir-de 3
+# JSON do site
+cd ../site && python build_dados.py
+```
+
+Os textos do site leem o período de `meta.json` no build e a home escolhe a
+safra em curso pela data, então não há ano para trocar à mão no frontend.
+
 ## Solução de problemas
 
 - **Erro 403 ou de conexão na etapa 1 ou 2**: as APIs do SIDRA e do INMET
