@@ -149,6 +149,32 @@ a seca severa (ver Limitações) e porque três secas em quatro anos é raro na
 janela de cenários. O milho ainda tem viés (PIT médio ~0,31: superestima). O
 site passou a mostrar essa contagem por cultura, em vez de só afirmar "80 %".
 
+### Tendência com "joelho" e conferência com a CONAB
+
+A tendência tecnológica linear única (+1,8 %/ano em 2008–2024) não acompanha
+o achatamento recente do rendimento: ajustada só em 2016–2024 ela é ~0. Com o
+**joelho** (`k_tendencia_recente=6` em `culturas.py`: os últimos 6 anos do
+treino ganham inclinação própria; se ela sair negativa, a projeção congela a
+tendência no último ano em vez de extrapolar queda):
+
+| | RMSE | Viés | CRPS da faixa |
+|---|---|---|---|
+| Tendência linear única | 648 | +117 | 22,0 % |
+| **Joelho (K=6)** | **633** | **+30** | **20,4 %** |
+
+E nas duas safras que o modelo previu **sem ter visto** e que a CONAB já
+estimou (níveis levados à escala do SIDRA pela razão média SIDRA/CONAB de
+2015–2024, 0,955):
+
+| Safra | CONAB (equiv. SIDRA) | P50 linear | P50 joelho | Faixa joelho |
+|---|---|---|---|---|
+| 2024/25 | 2.236 | 3.150 (+41 %) | **2.748 (+23 %)** | 1.773–3.135 ✓ |
+| 2025/26 | 2.644 | 3.151 (+19 %) | **2.742 (+4 %)** | 1.791–3.137 ✓ |
+
+Adotado na soja. **No milho o mesmo teste reprovou o joelho** (ver
+`RELATORIO_milho.md`) e no trigo ele não ajuda — ficam com a tendência linear.
+O site mostra essa conferência em "Previsões que já dá para conferir".
+
 ---
 
 ## 4. O que não funcionou

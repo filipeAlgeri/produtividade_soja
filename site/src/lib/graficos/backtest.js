@@ -150,3 +150,47 @@ export async function montarCalibracao(elId, cultura, idResumo) {
     mostrarErro(el, erro);
   }
 }
+
+/** "Previsões que já dá para conferir": safras projetadas sem o modelo ter
+ *  visto o resultado, comparadas com a estimativa da CONAB (na escala do
+ *  SIDRA). Esconde a seção inteira se não houver nada para conferir. */
+export async function montarConferenciaConab(idContainer, cultura) {
+  const el = document.getElementById(idContainer);
+  try {
+    const { backtest } = await buscarJSON(`/data/previsoes/${cultura}.json`);
+    const conf = backtest.conferencia_conab;
+    if (!conf?.por_ano?.length) {
+      el.remove();
+      return;
+    }
+    const kg = (v) => Math.round(v).toLocaleString("pt-BR");
+    const dentro = conf.por_ano.filter((d) => d.dentro_p10_p90).length;
+    el.innerHTML = `
+      <h3>Previsões que já dá para conferir</h3>
+      <p class="legenda">
+        Safras que o modelo previu <em>sem ter visto o resultado</em> e que a CONAB já
+        estimou (o dado oficial do IBGE sai cerca de um ano depois). A CONAB mede de
+        forma um pouco diferente; o número abaixo já está ajustado para a escala do
+        IBGE. Resultado: <strong>${dentro} de ${conf.por_ano.length}</strong> dentro da faixa.
+      </p>
+      <div class="tabela-caixa">
+        <table class="tabela-dados">
+          <thead><tr>
+            <th>Safra</th><th>Colhido (CONAB, ajustado)</th><th>Previsão mais provável</th>
+            <th>Faixa (8 em 10 cenários)</th><th>Erro da previsão</th><th>Na faixa?</th>
+          </tr></thead>
+          <tbody>${conf.por_ano.map((d) => `<tr>
+            <td>${anoSafra(cultura, d.ano)}</td>
+            <td>${kg(d.equivalente_sidra_kg_ha)} kg/ha</td>
+            <td>${kg(d.p50)} kg/ha</td>
+            <td>${kg(d.p10)} – ${kg(d.p90)}</td>
+            <td>${d.erro_p50_pct > 0 ? "+" : ""}${fmtNum(d.erro_p50_pct, 1)}%</td>
+            <td>${d.dentro_p10_p90 ? "sim" : "<strong>não</strong>"}</td>
+          </tr>`).join("")}</tbody>
+        </table>
+      </div>`;
+  } catch (erro) {
+    console.error(erro);
+    el.remove();
+  }
+}

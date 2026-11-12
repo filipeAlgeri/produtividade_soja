@@ -39,7 +39,7 @@ from culturas import CULTURAS, RENOMEAR_SIDRA               # noqa: E402
 from caminhos import DIR_AUX, DIR_CLIMA, DIR_SINTESE         # noqa: E402
 
 DIR_SAIDA = Path(__file__).resolve().parent / "public" / "data"
-VERSAO_CONTRATO = "1.1.0"  # 1.1.0: previsoes/*.json ganhou backtest.calibracao
+VERSAO_CONTRATO = "1.2.0"  # 1.1.0: backtest.calibracao; 1.2.0: backtest.conferencia_conab
 
 # Malha municipal do RS (mapa coroplético) -- IBGE Malhas Territoriais, a
 # mesma fonte pública do resto do projeto. "qualidade=minima" já simplifica a
@@ -243,7 +243,50 @@ def montar_clima_estadual() -> dict:
     }
 
 
-def montar_previsoes(cultura) -> dict:
+# Anos usados para medir a diferença sistemática de nível SIDRA x CONAB (a CONAB
+# divide pela área plantada; o SIDRA, pela colhida, entre outras diferenças).
+JANELA_RAZAO_CONAB = 10
+
+
+def montar_conferencia_conab(cultura, estadual: pd.DataFrame, prev_estadual: pd.DataFrame) -> dict | None:
+    """Previsões que JÁ dá para conferir: safras que o modelo projetou sem ter
+    visto (ano > último ano do SIDRA) e que a CONAB já estimou. O rendimento da
+    CONAB é levado à escala do SIDRA pela razão média SIDRA/CONAB dos últimos
+    JANELA_RAZAO_CONAB anos com as duas fontes. Não é o dado oficial do SIDRA
+    (que sai ~1 ano depois), mas é a melhor conferência disponível antes dele."""
+    try:
+        conab = pd.read_csv(cultura.path_conab).set_index("ano")["rendimento_kg_ha"].dropna()
+    except (FileNotFoundError, KeyError):
+        return None
+    sidra = estadual.set_index("ano")["rendimento_kg_ha"].dropna()
+    comuns = sidra.index.intersection(conab.index)
+    if len(comuns) < 5:
+        return None
+    comuns = sorted(comuns)[-JANELA_RAZAO_CONAB:]
+    razao = float((sidra.loc[comuns] / conab.loc[comuns]).mean())
+    ultimo_sidra = int(sidra.index.max())
+    linhas = []
+    for _, p in prev_estadual.iterrows():
+        ano = int(p["ano"])
+        if ano <= ultimo_sidra or ano not in conab.index:
+            continue
+        equiv = float(conab.loc[ano]) * razao
+        linhas.append({
+            "ano": ano,
+            "conab_kg_ha": round(float(conab.loc[ano]), 1),
+            "equivalente_sidra_kg_ha": round(equiv, 1),
+            "p10": round(float(p["rend_ponderado_p10"]), 1),
+            "p50": round(float(p["rend_ponderado_p50"]), 1),
+            "p90": round(float(p["rend_ponderado_p90"]), 1),
+            "dentro_p10_p90": bool(p["rend_ponderado_p10"] <= equiv <= p["rend_ponderado_p90"]),
+            "erro_p50_pct": round(100 * (float(p["rend_ponderado_p50"]) - equiv) / equiv, 1),
+        })
+    if not linhas:
+        return None
+    return {"razao_sidra_conab": round(razao, 3), "anos_razao": [int(a) for a in comuns], "por_ano": linhas}
+
+
+def montar_previsoes(cultura, estadual_sidra: pd.DataFrame | None = None) -> dict:
     dir_proj = cultura.dir_projecao
 
     estadual = pd.read_csv(dir_proj / "projecao_estadual.csv").round(1)
@@ -300,6 +343,11 @@ def montar_previsoes(cultura) -> dict:
             }
             for var, g in prob.groupby("variavel")
         }
+
+    if estadual_sidra is not None:
+        conf = montar_conferencia_conab(cultura, estadual_sidra, estadual)
+        if conf:
+            backtest["conferencia_conab"] = conf
 
     return {
         "estadual": registros(estadual),
@@ -385,7 +433,7 @@ def main() -> None:
         serie = montar_serie_municipal(cultura, ipca)
         escrever(DIR_SAIDA / "serie" / f"{slug}.json", registros(serie))
 
-        previsoes = montar_previsoes(cultura)
+        previsoes = montar_previsoes(cultura, estadual)
         escrever(DIR_SAIDA / "previsoes" / f"{slug}.json", previsoes)
 
     escrever(DIR_SAIDA / "meta.json", montar_meta(anos_por_cultura))

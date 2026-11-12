@@ -153,6 +153,12 @@ com clima **sorteado** (como numa previsão real); registra a faixa P10–P90
 prevista para o estado e se o valor observado caiu dentro dela. É o que
 permite ao site dizer, com base em dado, quantas safras passadas a faixa
 acertou — em vez de só afirmar a cobertura nominal de 80 %.
+`conferencia_conab` (opcional, v1.2.0): safras que o modelo projetou **sem ter
+visto** (ano > último ano do SIDRA) e que a CONAB já estimou — `{razao_sidra_conab,
+anos_razao, por_ano: [{ano, conab_kg_ha, equivalente_sidra_kg_ha, p10, p50, p90,
+dentro_p10_p90, erro_p50_pct}]}`. O rendimento da CONAB é levado à escala do
+SIDRA pela razão média SIDRA/CONAB dos últimos 10 anos com as duas fontes.
+
 `cobertura_municipal_media` é a mesma conta no nível do município (fração
 dos municípios com o colhido dentro da própria faixa, média entre as safras).
 

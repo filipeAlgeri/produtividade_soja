@@ -80,6 +80,19 @@ SEED = 42
 # produção nas três culturas (0,5 ficou próximo).
 RHO_AREA = 0.75
 
+# Tendência com "joelho": os últimos K anos do treino ganham uma inclinação
+# própria (termo max(0, ano - nó)), e a projeção segue a inclinação recente.
+# None = tendência linear única (comportamento original). Ver culturas.py
+# (k_tendencia_recente) para o valor por cultura.
+K_TENDENCIA_RECENTE = None
+
+# Ao EXTRAPOLAR além do último ano de treino (só com o joelho ligado): se a
+# inclinação recente for negativa, a tendência congela no último ano em vez de
+# continuar caindo. O joelho corrige o nível recente, mas a inclinação dos
+# últimos K anos é ruidosa e, em 2018-2024, sai negativa (agrupamento de secas,
+# não regressão tecnológica): extrapolada 3 anos daria -15 % no milho.
+CONGELAR_INCLINACAO_NEGATIVA = True
+
 # "Quebra" = rendimento mais de 20 % abaixo da mediana projetada.
 QUEBRA = 0.20
 
@@ -137,11 +150,15 @@ class ModeloWithin:
     melhor extrapola para as secas extremas -- ver o backtest do README.
     """
 
-    def __init__(self, features_clima, ano_ref, log_y: bool = True):
+    def __init__(self, features_clima, ano_ref, log_y: bool = True, k_tendencia_recente=-1):
         self.features_clima = list(features_clima)
         self.ano_ref = ano_ref
         self.log_y = log_y
-        self.preditores = self.features_clima + ["ano_c"]
+        # -1 = usa o padrão do módulo (permite ao backtest trocar o padrão)
+        self.k_tendencia = K_TENDENCIA_RECENTE if k_tendencia_recente == -1 else k_tendencia_recente
+        self.no_tendencia = None          # ano do "joelho" (definido no ajuste)
+        self.ano_max_treino = None
+        self.preditores = self.features_clima + ["ano_c"] + (["ano_pos_no"] if self.k_tendencia else [])
         self.beta = None
         self.efeitos = None
         self.efeito_medio = None
@@ -153,6 +170,8 @@ class ModeloWithin:
     def _montar_X(self, df: pd.DataFrame) -> pd.DataFrame:
         X = df[self.features_clima].copy()
         X["ano_c"] = np.asarray(df["ano"], dtype=float) - self.ano_ref
+        if self.k_tendencia:
+            X["ano_pos_no"] = np.clip(np.asarray(df["ano"], dtype=float) - self.no_tendencia, 0, None)
         return X[self.preditores]
 
     def _y(self, df: pd.DataFrame) -> np.ndarray:
@@ -160,6 +179,9 @@ class ModeloWithin:
         return np.log(y) if self.log_y else y
 
     def ajustar(self, df: pd.DataFrame) -> "ModeloWithin":
+        self.ano_max_treino = int(df["ano"].max())
+        if self.k_tendencia and self.no_tendencia is None:
+            self.no_tendencia = self.ano_max_treino - int(self.k_tendencia)
         y = self._y(df)
         X = self._montar_X(df).to_numpy(float)
         muni = df["codigo_municipio"].to_numpy()
@@ -211,7 +233,10 @@ class ModeloWithin:
             teste = df[anos == a]
             if treino["ano"].nunique() < 3 or treino["codigo_municipio"].nunique() < 10:
                 continue
-            m = ModeloWithin(self.features_clima, self.ano_ref, log_y=self.log_y).ajustar(treino)
+            m = ModeloWithin(self.features_clima, self.ano_ref, log_y=self.log_y,
+                             k_tendencia_recente=self.k_tendencia)
+            m.no_tendencia = self.no_tendencia
+            m.ajustar(treino)
             cods = teste["codigo_municipio"].to_numpy()
             pred = m.prever_media(cods, int(a), teste[self.features_clima].reset_index(drop=True))
             pred = np.log(np.clip(pred, 1e-9, None)) if self.log_y else pred
@@ -225,8 +250,15 @@ class ModeloWithin:
         colunas de self.features_clima, uma linha por município de `codigos`."""
         efeitos = np.array([self.efeitos.get(c, self.efeito_medio) for c in codigos])
         X = clima[self.features_clima].to_numpy(float).copy()
-        ano_c = np.full((len(codigos), 1), ano - self.ano_ref)
-        X = np.hstack([X, ano_c])
+        ano_eff = ano
+        if (self.k_tendencia and CONGELAR_INCLINACAO_NEGATIVA
+                and self.ano_max_treino is not None and ano > self.ano_max_treino
+                and self.beta["ano_c"] + self.beta["ano_pos_no"] < 0):
+            ano_eff = self.ano_max_treino  # tendência congelada no último ano de treino
+        cols = [np.full((len(codigos), 1), ano_eff - self.ano_ref)]
+        if self.k_tendencia:
+            cols.append(np.full((len(codigos), 1), max(0, ano_eff - self.no_tendencia)))
+        X = np.hstack([X] + cols)
         pred = efeitos + X @ self.beta.to_numpy()
         return np.exp(pred) if self.log_y else pred
 
@@ -795,6 +827,8 @@ def main():
     args = parser.parse_args()
 
     cultura = get_cultura(args.cultura)
+    global K_TENDENCIA_RECENTE
+    K_TENDENCIA_RECENTE = cultura.k_tendencia_recente
     log_y = cultura.alvo_log and not args.nivel
     DIR_SAIDA = cultura.dir_projecao
     DIR_SAIDA.mkdir(parents=True, exist_ok=True)
@@ -830,6 +864,7 @@ def main():
     print(f"Anos a projetar:   {anos_futuros}")
     print(f"Simulações:        {args.n_sim}")
     print(f"Área futura:       {area_rotulo}")
+    print(f"Tendência:         {'linear única' if not K_TENDENCIA_RECENTE else f'com joelho (últimos {K_TENDENCIA_RECENTE} anos; inclinação negativa congelada na extrapolação)'}")
     print(f"Alvo do modelo:    {'log-rendimento (resposta multiplicativa)' if log_y else 'rendimento kg/ha (resposta aditiva)'}")
 
     # ---- 1. estima o modelo ----

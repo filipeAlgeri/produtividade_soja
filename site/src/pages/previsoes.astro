@@ -44,6 +44,8 @@ const REPO = "https://github.com/filipeAlgeri/produtividade_soja/blob/main/relat
           saber o clima que viria) e o rendimento que de fato foi colhido.
         </p>
         <div class="cartao"><div class="grafico pequeno" id={`grafico-calibracao-${c.slug}`}></div></div>
+
+        <div id={`conferencia-${c.slug}`}></div>
         <p class="legenda">
           Leitura completa, com a evolução ano a ano: <a href={`${REPO}/${c.relatorio}`} target="_blank" rel="noopener">{c.relatorio}</a>.
         </p>
@@ -60,11 +62,12 @@ const REPO = "https://github.com/filipeAlgeri/produtividade_soja/blob/main/relat
 
 <script>
   import { montarPrevisao } from "../lib/graficos/previsao.js";
-  import { montarBacktest, montarCalibracao } from "../lib/graficos/backtest.js";
+  import { montarBacktest, montarCalibracao, montarConferenciaConab } from "../lib/graficos/backtest.js";
 
   for (const cultura of ["soja", "milho", "trigo"]) {
     montarPrevisao(`grafico-previsao-${cultura}`, cultura);
     montarBacktest(`grafico-backtest-${cultura}`, cultura, `resumo-backtest-${cultura}`);
     montarCalibracao(`grafico-calibracao-${cultura}`, cultura, `resumo-calibracao-${cultura}`);
+    montarConferenciaConab(`conferencia-${cultura}`, cultura);
   }
 </script>
