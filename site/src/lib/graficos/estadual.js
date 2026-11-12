@@ -1,4 +1,4 @@
-import { echarts, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
+import { echarts, iniciar, aoMudarTema, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
 
 async function buscarEstadual(cultura) {
@@ -23,7 +23,8 @@ export async function montarSerieEstadual(elId, cultura) {
     const serie = await buscarEstadual(cultura);
     const anos = serie.map((d) => d.ano);
     const c = coresTema();
-    const inst = echarts.init(el);
+    const inst = iniciar(el);
+    aoMudarTema(el, () => montarSerieEstadual(elId, cultura));
     inst.setOption({
       ...baseOpcoes(),
       legend: { data: ["Área colhida (ha)", "Rendimento (kg/ha)"], textStyle: { color: c.textoSuave }, top: 0 },
@@ -60,7 +61,8 @@ export async function montarValorProducao(elId, cultura) {
     const anoBase = Math.max(...anos);
     const rotuloReal = `Real (deflacionado p/ ${anoBase})`;
     const c = coresTema();
-    const inst = echarts.init(el);
+    const inst = iniciar(el);
+    aoMudarTema(el, () => montarValorProducao(elId, cultura));
     inst.setOption({
       ...baseOpcoes(),
       legend: { data: ["Nominal", rotuloReal], textStyle: { color: c.textoSuave }, top: 0 },
@@ -94,7 +96,8 @@ export async function montarPreco(elId, cultura) {
     const anoBase = Math.max(...anos);
     const rotuloReal = `Real (deflacionado p/ ${anoBase})`;
     const c = coresTema();
-    const inst = echarts.init(el);
+    const inst = iniciar(el);
+    aoMudarTema(el, () => montarPreco(elId, cultura));
     inst.setOption({
       ...baseOpcoes(),
       legend: { data: ["Nominal", rotuloReal], textStyle: { color: c.textoSuave }, top: 0 },

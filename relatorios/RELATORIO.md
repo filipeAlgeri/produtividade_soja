@@ -114,6 +114,103 @@ A tendência log-linear amortecida por município bate a premissa simples de
 "média dos últimos 3 anos": MAPE 16,5 % → 13,4 %, e elimina o viés estadual de
 −5,3 % (a área plantada no RS cresce ~3 %/ano).
 
+### Calibração da faixa P10–P90 (backtest probabilístico)
+
+O backtest acima avalia o **ponto** com o clima observado. A faixa publicada
+no site é outra coisa: é o Monte Carlo com clima **sorteado**, feito antes da
+safra. `backtest_probabilistico()` (`projecao_clima.py`) refaz essa previsão
+para cada safra de 2013 a 2024 (12 anos; treina só com as anteriores) e
+verifica se o observado caiu dentro do P10–P90 — o nominal é 8 em 10.
+
+Dois defeitos encontrados e corrigidos no Monte Carlo:
+
+1. **Resíduo sorteado município a município.** Somados ~400 municípios, os
+   choques independentes se cancelavam e o choque não-climático do *estado*
+   (o ano ruim que atinge todo mundo) sumia da faixa. Agora cada simulação
+   sorteia o vetor de resíduos de **um mesmo ano histórico** para todos os
+   municípios. Idem para a área: o erro de área passou a ter uma parte comum
+   ao estado (`RHO_AREA = 0,75`).
+2. **Resíduo dentro da amostra.** O ajuste já "viu" o ano, então o resíduo
+   subestima o erro de previsão (e ignora a incerteza dos coeficientes).
+   Agora são resíduos **fora da amostra** (*leave-one-year-out*).
+
+| Cultura | Cobertura rend. (antes → depois) | CRPS rend. (% do obs.) | Cobertura produção | CRPS produção |
+|---|---|---|---|---|
+| Soja | 67 % → 67 % | 22,1 → 21,9 | 67 % → 75 % | 22,5 → 21,8 |
+| Milho | 67 % → 67 % | 24,2 → 23,2 | 42 % → 75 % | 26,8 → 22,8 |
+| Trigo | **17 %** → 58 % | 31,5 → 27,1 | 25 % → 42 % | 41,7 → 34,0 |
+
+O CRPS (erro da distribuição inteira; menor é melhor) melhora nas seis
+combinações. Mas a faixa **continua estreita demais**: no rendimento, 23 das 36
+safras testadas caíram dentro (64 %, contra 80 % nominais). As safras perdidas
+da soja e do milho são as secas de 2019/20, 2021/22 e 2022/23, todas **abaixo**
+do P10 — a cauda de quebra é curta porque o próprio modelo subestima a resposta
+a seca severa (ver Limitações) e porque três secas em quatro anos é raro na
+janela de cenários. O milho ainda tem viés (PIT médio ~0,31: superestima). O
+site passou a mostrar essa contagem por cultura, em vez de só afirmar "80 %".
+
+### Tendência com "joelho" e conferência com a CONAB
+
+A tendência tecnológica linear única (+1,8 %/ano em 2008–2024) não acompanha
+o achatamento recente do rendimento: ajustada só em 2016–2024 ela é ~0. Com o
+**joelho** (`k_tendencia_recente=6` em `culturas.py`: os últimos 6 anos do
+treino ganham inclinação própria; se ela sair negativa, a projeção congela a
+tendência no último ano em vez de extrapolar queda):
+
+| | RMSE | Viés | CRPS da faixa |
+|---|---|---|---|
+| Tendência linear única | 648 | +117 | 22,0 % |
+| **Joelho (K=6)** | **633** | **+30** | **20,4 %** |
+
+E nas duas safras que o modelo previu **sem ter visto** e que a CONAB já
+estimou (níveis levados à escala do SIDRA pela razão média SIDRA/CONAB de
+2015–2024, 0,955):
+
+| Safra | CONAB (equiv. SIDRA) | P50 linear | P50 joelho | Faixa joelho |
+|---|---|---|---|---|
+| 2024/25 | 2.236 | 3.150 (+41 %) | **2.748 (+23 %)** | 1.773–3.135 ✓ |
+| 2025/26 | 2.644 | 3.151 (+19 %) | **2.742 (+4 %)** | 1.791–3.137 ✓ |
+
+Adotado na soja. **No milho o mesmo teste reprovou o joelho** (ver
+`RELATORIO_milho.md`) e no trigo ele não ajuda — ficam com a tendência linear.
+O site mostra essa conferência em "Previsões que já dá para conferir".
+
+### Previsão durante a safra (nowcast, `pipeline/nowcast.py`)
+
+A projeção sorteia o clima da safra inteira. Durante a safra, cada cenário
+passa a ser *clima observado até a data de corte + restante copiado de um ano
+histórico*, com as mesmas funções da etapa 6. O INMET não serve (consolida só
+no ano seguinte); a fonte é a **NASA POWER** diária nos pontos das estações.
+
+Validação da fonte (mesmos município-safras, backtest 2017–2024, erro na
+produção estadual com a safra inteira observada):
+
+| | INMET | Modelo treinado na NASA | NASA traduzida → modelo INMET | Clima sorteado |
+|---|---|---|---|---|
+| Soja | 10,8 % | 18,6 % | 14,9 % | 35,0 % |
+| Milho | 20,5 % | 22,5 % | 22,8 % | 42,4 % |
+| Trigo | 17,5 % | 17,3 % | — | — |
+
+Daí os modos: trigo usa o modelo treinado na NASA; soja e milho, o modelo do
+INMET com as variáveis da NASA convertidas por regressão **por estação**
+(ajustada só com safras anteriores).
+
+Backtest do nowcast (12 safras, 2013–2024, cada uma treinada só com as
+anteriores), contra o mesmo Monte Carlo com clima sorteado:
+
+| Cultura (corte) | Erro do P50 | Cobertura P10–P90 | CRPS | Largura da faixa |
+|---|---|---|---|---|
+| Soja (28/02) | 24,9 → **12,8 %** | 67 → 75 % | 19,3 → **9,0 %** | 50 → 23 % |
+| Milho (28/02) | 29,9 → 26,0 % | 58 → 58 % | 23,5 → 17,8 % | 65 → 47 % |
+| Trigo (09/11) | 34,3 → 31,1 % | 67 → 75 % | 24,2 → 21,1 % | 76 → 72 % |
+
+Na soja o ganho é grande justamente nas secas (2021/22: +106 % → +14 %). No
+trigo a faixa quase não estreita mesmo com a safra inteira observada (corte em
+31/12 dá o mesmo resultado): a incerteza que sobra é do modelo (R² *within*
+0,34), não do clima. O site publica a previsão atualizada do trigo 2026 (corte
+09/11/2026: P50 2.413 kg/ha, faixa 1.682–3.064, contra 2.732 da projeção
+climatológica); a de soja e milho fica para quando a janela crítica começar.
+
 ---
 
 ## 4. O que não funcionou

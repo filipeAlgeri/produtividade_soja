@@ -83,6 +83,38 @@ pequenos entram e saem da cultura ano a ano). A razão área colhida/plantada
 fica em ~0,97–1,00 em toda a série (mínimo 0,90 em 2012, seca severa), então
 **não se modela abandono** — igual à soja.
 
+### Investigação do viés (2026-11)
+
+Três hipóteses testadas no mesmo backtest walk-forward 2017–2024:
+
+| Variante | RMSE | Viés | Erro estadual médio | Cobertura P10–P90 | CRPS |
+|---|---|---|---|---|---|
+| Base (tendência linear, +3,0 %/ano) | 2.236 | +891 | 20,5 % | 67 % | 23,5 % |
+| + excesso hídrico no ciclo | 2.251 | +918 | 20,7 % | 67 % | 23,2 % |
+| − `deficit_x_calor` | 2.231 | +922 | 20,5 % | 67 % | 23,6 % |
+| Joelho K=6 | **1.886** | **+212** | **11,6 %** | **83 %** | **14,6 %** |
+| Joelho K=8 / K=10 | 1.984 / 2.089 | +471 / +666 | 14,4 / 17,4 % | 67 % | 17,3 / 20,1 % |
+
+Excesso de chuva e a poda do termo com sinal trocado não mudam nada. O joelho
+(inclinação própria nos últimos K anos) parecia resolver — **mas reprovou nas
+duas safras que o modelo previu sem ter visto**, conferidas na CONAB (equiv.
+SIDRA pela razão média 1,013):
+
+| Safra | CONAB (equiv.) | Linear | Joelho K=6 | K=8 | K=10 |
+|---|---|---|---|---|---|
+| 2024/25 | 7.692 | **7.383 (−4 %) ✓** | 5.272 (−31 %) ✗ | 5.552 (−28 %) ✗ | 5.983 (−22 %) ✗ |
+| 2025/26 | 7.456 | **7.279 (−2 %) ✓** | 5.171 (−31 %) ✗ | 5.354 (−28 %) ✗ | 5.778 (−23 %) ✗ |
+
+Leitura: as safras de teste do backtest (2020–2024) concentram as quebras de
+seca que o clima do modelo **subestima**; o termo de tendência recente absorve
+esse erro como se fosse uma queda de patamar, o que "acerta" o backtest e erra
+o nível assim que vêm safras normais. **Mantida a tendência linear única.** O
+viés do backtest fica documentado como consequência da resposta atenuada à
+seca severa — o mesmo resíduo estrutural da soja (provável erro de medida do
+clima por estação mais próxima, que encolhe os coeficientes), e não da
+tendência. A correção de verdade passa por um clima melhor medido (grade
+fina; ver próximos passos do `RELATORIO.md`).
+
 ---
 
 ## 3. Decisões e diferenças em relação à soja

@@ -1,19 +1,29 @@
 ---
+import { periodoHistorico } from "../lib/periodo";
+const periodo = periodoHistorico();
 import Base from "../layouts/Base.astro";
+import { lerDado } from "../lib/dadosBuild";
+import { cardsPrevisao, CULTURAS } from "../lib/cardsPrevisao.js";
+
+// Cards renderizados no build com a safra em curso na data do build; o
+// script abaixo só refaz se a safra em curso mudou desde então.
+const meta = lerDado("meta.json");
+const previsoes = CULTURAS.map((c) => lerDado(`previsoes/${c}.json`));
+const htmlCards = meta && previsoes.every(Boolean) ? cardsPrevisao(meta, previsoes) : null;
 ---
 <Base titulo="Início">
   <div class="envolucro">
     <div class="faixa-topo">
       <h1>Safra e clima no Rio Grande do Sul</h1>
       <p>
-        Séries históricas (2000–2024) e previsões da safra corrente de soja, milho e
+        Séries históricas ({periodo}) e previsões da safra corrente de soja, milho e
         trigo, estadual e por município, cruzadas com dados de clima do INMET. Fontes
         100% públicas — ver <a href="/metodologia">metodologia</a>.
       </p>
     </div>
 
-    <section class="bloco grade-culturas" id="cards-culturas" aria-label="Resumo por cultura">
-      <p class="carregando">Carregando previsões…</p>
+    <section class="bloco grade-culturas" id="cards-culturas" data-anos={htmlCards ? htmlCards.anos.join(",") : ""} aria-label="Resumo por cultura">
+      {htmlCards ? <Fragment set:html={htmlCards.html} /> : <p class="carregando">Carregando previsões…</p>}
     </section>
 
     <section class="bloco">
@@ -23,7 +33,7 @@ import Base from "../layouts/Base.astro";
           <h3 style="margin-top:0">Séries históricas</h3>
           <p>Área plantada e colhida, produção, rendimento e valor da produção
           (nominal e deflacionado), estadual e por um dos 497 municípios do RS,
-          2000–2024.</p>
+          {periodo}.</p>
         </div>
         <div class="cartao">
           <h3 style="margin-top:0">Previsão de safra</h3>
@@ -39,31 +49,27 @@ import Base from "../layouts/Base.astro";
 
 <script>
   import { buscarJSON } from "../lib/dados.js";
-  import { fmtInt, NOMES_CULTURA, CORES_CULTURA } from "../lib/formato.js";
+  import { anoSafraCorrente } from "../lib/formato.js";
+  import { cardsPrevisao, CULTURAS } from "../lib/cardsPrevisao.js";
 
-  const CULTURAS = ["soja", "milho", "trigo"];
-
-  async function montar() {
+  // Os cards já vêm no HTML (build). Só busca e refaz se: (a) o build não
+  // tinha os dados, ou (b) a safra em curso hoje é outra que a do build
+  // -- ex.: deploy em junho, visita em agosto (virada da safra de verão).
+  async function atualizarSeNecessario() {
     const container = document.getElementById("cards-culturas");
+    const anosBuild = container.dataset.anos;
+    const anosHoje = CULTURAS.map((c) => anoSafraCorrente(c)).join(",");
+    if (anosBuild === anosHoje) return;
     try {
-      const dados = await Promise.all(CULTURAS.map((c) => buscarJSON(`/data/previsoes/${c}.json`)));
-      container.innerHTML = CULTURAS.map((c, i) => {
-        const proximo = dados[i].estadual[0];
-        const cor = CORES_CULTURA[c];
-        return `
-          <a class="card-cultura" href="/culturas/${c}" style="--cor-linha:${cor}">
-            <p class="rotulo">Previsão ${proximo.ano}</p>
-            <h3>${NOMES_CULTURA[c]}</h3>
-            <p class="numero">${fmtInt(proximo.rend_ponderado_p50)} <small>kg/ha (P50)</small></p>
-            <p class="legenda" style="margin:0;color:var(--cor-texto-suave);font-size:0.85rem">
-              Faixa: ${fmtInt(proximo.rend_ponderado_p10)}–${fmtInt(proximo.rend_ponderado_p90)} kg/ha (P10–P90)
-            </p>
-          </a>`;
-      }).join("");
+      const [meta, ...previsoes] = await Promise.all([
+        buscarJSON("/data/meta.json"),
+        ...CULTURAS.map((c) => buscarJSON(`/data/previsoes/${c}.json`)),
+      ]);
+      container.innerHTML = cardsPrevisao(meta, previsoes).html;
     } catch (erro) {
       console.error(erro);
-      container.innerHTML = `<p class="carregando">Não foi possível carregar as previsões agora.</p>`;
+      if (!anosBuild) container.innerHTML = `<p class="carregando">Não foi possível carregar as previsões agora.</p>`;
     }
   }
-  montar();
+  atualizarSeNecessario();
 </script>

@@ -42,6 +42,7 @@ tem duas opções (deixo as duas preparadas):
 """
 
 import argparse
+from pathlib import Path
 import requests
 import zipfile
 import io
@@ -60,7 +61,7 @@ from caminhos import DIR_CLIMA, DIR_INMET_ZIPS
 # ----------------------------------------------------------------------------
 
 ANO_INICIO = 2000
-ANO_FIM = 2024
+ANO_FIM = 2025
 
 DIR_SAIDA = DIR_CLIMA
 DIR_ZIPS = DIR_INMET_ZIPS        # cache local dos ZIPs anuais do INMET (fora de dados/)
@@ -309,6 +310,22 @@ def rodar_coleta_completa(ano_inicio: int, ano_fim: int):
 # Opção (a): média estadual simples por ano
 # ----------------------------------------------------------------------------
 
+def mesclar_anos(novo: pd.DataFrame, caminho: Path, col_data: str,
+                 ano_inicio: int, ano_fim: int) -> pd.DataFrame:
+    """Modo --incremental: lê o CSV existente, descarta as linhas dos anos
+    recém-coletados (col_data começa com 'AAAA') e junta as novas. Os anos
+    fora de [ano_inicio, ano_fim] ficam intactos."""
+    if not caminho.exists():
+        return novo
+    antigo = pd.read_csv(caminho)
+    ano_antigo = antigo[col_data].astype(str).str[:4].astype(int)
+    antigo = antigo[(ano_antigo < ano_inicio) | (ano_antigo > ano_fim)]
+    junto = pd.concat([antigo, novo[antigo.columns.intersection(novo.columns)]], ignore_index=True)
+    print(f"  --incremental: {len(antigo)} linhas mantidas de {caminho.name}, "
+          f"{len(novo)} novas ({ano_inicio}-{ano_fim})")
+    return junto.sort_values(["codigo_estacao", col_data]).reset_index(drop=True)
+
+
 def resumo_estadual_anual(df_mensal: pd.DataFrame) -> pd.DataFrame:
     """Agrega todas as estações do RS numa série anual única (média simples)."""
     if df_mensal.empty or "ano_mes" not in df_mensal.columns:
@@ -355,6 +372,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Coleta de clima do INMET - estações do RS")
     parser.add_argument("--ano-inicio", type=int, default=ANO_INICIO)
     parser.add_argument("--ano-fim", type=int, default=ANO_FIM)
+    parser.add_argument("--incremental", action="store_true",
+                        help="Mescla os anos coletados nos CSVs já existentes (substitui só "
+                             "esses anos) em vez de sobrescrever tudo -- para atualizar a "
+                             "série com um ano novo sem baixar de novo os ~2,5 GB anteriores")
     args = parser.parse_args()
 
     mensal, diario = rodar_coleta_completa(args.ano_inicio, args.ano_fim)
@@ -368,6 +389,13 @@ if __name__ == "__main__":
             "    listados na mensagem 'coluna de data não encontrada').\n"
         )
         sys.exit(1)
+
+    if args.incremental:
+        mensal = mesclar_anos(mensal, DIR_SAIDA / "inmet_rs_mensal.csv", "ano_mes",
+                              args.ano_inicio, args.ano_fim)
+        if not diario.empty:
+            diario = mesclar_anos(diario, DIR_SAIDA / "inmet_rs_diario.csv", "data",
+                                  args.ano_inicio, args.ano_fim)
 
     mensal.to_csv(DIR_SAIDA / "inmet_rs_mensal.csv", index=False)
     print(f"\nDados mensais por estação salvos: {DIR_SAIDA / 'inmet_rs_mensal.csv'}")

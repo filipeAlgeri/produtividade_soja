@@ -39,7 +39,7 @@ from culturas import CULTURAS, RENOMEAR_SIDRA               # noqa: E402
 from caminhos import DIR_AUX, DIR_CLIMA, DIR_SINTESE         # noqa: E402
 
 DIR_SAIDA = Path(__file__).resolve().parent / "public" / "data"
-VERSAO_CONTRATO = "1.0.0"
+VERSAO_CONTRATO = "1.3.0"  # 1.1.0: backtest.calibracao; 1.2.0: backtest.conferencia_conab; 1.3.0: nowcast
 
 # Malha municipal do RS (mapa coroplético) -- IBGE Malhas Territoriais, a
 # mesma fonte pública do resto do projeto. "qualidade=minima" já simplifica a
@@ -243,7 +243,88 @@ def montar_clima_estadual() -> dict:
     }
 
 
-def montar_previsoes(cultura) -> dict:
+# Anos usados para medir a diferença sistemática de nível SIDRA x CONAB (a CONAB
+# divide pela área plantada; o SIDRA, pela colhida, entre outras diferenças).
+JANELA_RAZAO_CONAB = 10
+
+
+def montar_conferencia_conab(cultura, estadual: pd.DataFrame, prev_estadual: pd.DataFrame) -> dict | None:
+    """Previsões que JÁ dá para conferir: safras que o modelo projetou sem ter
+    visto (ano > último ano do SIDRA) e que a CONAB já estimou. O rendimento da
+    CONAB é levado à escala do SIDRA pela razão média SIDRA/CONAB dos últimos
+    JANELA_RAZAO_CONAB anos com as duas fontes. Não é o dado oficial do SIDRA
+    (que sai ~1 ano depois), mas é a melhor conferência disponível antes dele."""
+    try:
+        conab = pd.read_csv(cultura.path_conab).set_index("ano")["rendimento_kg_ha"].dropna()
+    except (FileNotFoundError, KeyError):
+        return None
+    sidra = estadual.set_index("ano")["rendimento_kg_ha"].dropna()
+    comuns = sidra.index.intersection(conab.index)
+    if len(comuns) < 5:
+        return None
+    comuns = sorted(comuns)[-JANELA_RAZAO_CONAB:]
+    razao = float((sidra.loc[comuns] / conab.loc[comuns]).mean())
+    ultimo_sidra = int(sidra.index.max())
+    linhas = []
+    for _, p in prev_estadual.iterrows():
+        ano = int(p["ano"])
+        if ano <= ultimo_sidra or ano not in conab.index:
+            continue
+        equiv = float(conab.loc[ano]) * razao
+        linhas.append({
+            "ano": ano,
+            "conab_kg_ha": round(float(conab.loc[ano]), 1),
+            "equivalente_sidra_kg_ha": round(equiv, 1),
+            "p10": round(float(p["rend_ponderado_p10"]), 1),
+            "p50": round(float(p["rend_ponderado_p50"]), 1),
+            "p90": round(float(p["rend_ponderado_p90"]), 1),
+            "dentro_p10_p90": bool(p["rend_ponderado_p10"] <= equiv <= p["rend_ponderado_p90"]),
+            "erro_p50_pct": round(100 * (float(p["rend_ponderado_p50"]) - equiv) / equiv, 1),
+        })
+    if not linhas:
+        return None
+    return {"razao_sidra_conab": round(razao, 3), "anos_razao": [int(a) for a in comuns], "por_ano": linhas}
+
+
+def montar_nowcast(cultura) -> dict | None:
+    """Previsão durante a safra (pipeline/nowcast.py), se houver: estadual,
+    municipal, data de corte e o ganho medido no backtest (nowcast x clima
+    sorteado, no mesmo dia do calendário em safras passadas)."""
+    dir_proj = cultura.dir_projecao
+    p_est, p_mun = dir_proj / "nowcast_estadual.csv", dir_proj / "nowcast_municipio.csv"
+    if not p_est.exists():
+        return None
+    est = pd.read_csv(p_est)
+    mun = pd.read_csv(p_mun).rename(columns={"codigo_municipio": "codigo"})
+    saida = {
+        "corte": str(est["corte"].iloc[0]),
+        "fracao_observada": float(est["fracao_observada"].iloc[0]),
+        "modo": str(est["modo"].iloc[0]) if "modo" in est else None,
+        "estadual": registros(est.drop(columns=["corte", "fracao_observada", "modo"], errors="ignore").round(3)),
+        "municipal": registros(mun.drop(columns=["corte"], errors="ignore").round(1)),
+    }
+    p_bt = dir_proj / "nowcast_backtest.csv"
+    bt = pd.read_csv(p_bt) if p_bt.exists() else None
+    # O ganho do backtest só vale para o MESMO ponto do calendário: um backtest
+    # com corte em 28/02 não descreve uma previsão publicada com corte em 15/01.
+    if bt is not None and str(bt.loc[bt["metodo"] == "nowcast", "corte"].iloc[0])[5:] != saida["corte"][5:]:
+        print(f"  (nowcast {cultura.slug}: backtest com outro corte -- ganho não publicado; "
+              f"rode nowcast.py --backtest de novo)")
+        bt = None
+    if bt is not None:
+        saida["backtest"] = {
+            "corte_mes_dia": str(bt.loc[bt["metodo"] == "nowcast", "corte"].iloc[0])[5:],
+            "por_metodo": registros(bt.groupby("metodo").agg(
+                anos=("ano_teste", "count"),
+                erro_abs_p50_pct=("erro_p50_pct", lambda x: x.abs().mean()),
+                cobertura=("dentro_p10_p90", "mean"),
+                crps_rel_pct=("crps_rel_%", "mean"),
+            ).round(3).reset_index()),
+        }
+    return saida
+
+
+def montar_previsoes(cultura, estadual_sidra: pd.DataFrame | None = None) -> dict:
     dir_proj = cultura.dir_projecao
 
     estadual = pd.read_csv(dir_proj / "projecao_estadual.csv").round(1)
@@ -270,15 +351,51 @@ def montar_previsoes(cultura) -> dict:
         .reset_index()
     )
 
-    return {
+    backtest = {
+        "rendimento_por_metodo": registros(rendimento_por_metodo),
+        "producao_estadual_por_ano": registros(producao_estadual_por_ano),
+        "area_por_metodo": registros(area_por_metodo),
+    }
+
+    # Calibração da faixa P10–P90 (backtest probabilístico) -- opcional: só
+    # existe depois de rodar a versão do pipeline que gera o CSV.
+    path_prob = dir_proj / "backtest_probabilistico.csv"
+    if path_prob.exists():
+        prob = pd.read_csv(path_prob)
+        backtest["calibracao"] = {
+            var: {
+                "anos_testados": int(len(g)),
+                "anos_dentro_da_faixa": int(g["dentro_p10_p90"].sum()),
+                "ano_inicio": int(g["ano_teste"].min()),
+                "ano_fim": int(g["ano_teste"].max()),
+                # fração média de municípios cujo colhido caiu na faixa municipal
+                # (só existe para o rendimento; None nas versões antigas do CSV)
+                "cobertura_municipal_media": (
+                    round(float(g["cobertura_municipal"].mean()), 3)
+                    if "cobertura_municipal" in g and g["cobertura_municipal"].notna().any() else None
+                ),
+                "por_ano": registros(
+                    g[["ano_teste", "p10", "p50", "p90", "obs", "dentro_p10_p90"]]
+                    .rename(columns={"ano_teste": "ano"}).round(1)
+                ),
+            }
+            for var, g in prob.groupby("variavel")
+        }
+
+    if estadual_sidra is not None:
+        conf = montar_conferencia_conab(cultura, estadual_sidra, estadual)
+        if conf:
+            backtest["conferencia_conab"] = conf
+
+    saida = {
         "estadual": registros(estadual),
         "municipal": registros(municipal),
-        "backtest": {
-            "rendimento_por_metodo": registros(rendimento_por_metodo),
-            "producao_estadual_por_ano": registros(producao_estadual_por_ano),
-            "area_por_metodo": registros(area_por_metodo),
-        },
+        "backtest": backtest,
     }
+    nc = montar_nowcast(cultura)
+    if nc:
+        saida["nowcast"] = nc
+    return saida
 
 
 def montar_validacao() -> dict:
@@ -358,7 +475,7 @@ def main() -> None:
         serie = montar_serie_municipal(cultura, ipca)
         escrever(DIR_SAIDA / "serie" / f"{slug}.json", registros(serie))
 
-        previsoes = montar_previsoes(cultura)
+        previsoes = montar_previsoes(cultura, estadual)
         escrever(DIR_SAIDA / "previsoes" / f"{slug}.json", previsoes)
 
     escrever(DIR_SAIDA / "meta.json", montar_meta(anos_por_cultura))

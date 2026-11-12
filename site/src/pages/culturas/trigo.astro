@@ -1,4 +1,6 @@
 ---
+import { periodoHistorico } from "../../lib/periodo";
+const periodo = periodoHistorico();
 import Base from "../../layouts/Base.astro";
 import PaginaCultura from "../../components/PaginaCultura.astro";
 ---
@@ -6,7 +8,7 @@ import PaginaCultura from "../../components/PaginaCultura.astro";
   <div class="envolucro">
     <div class="faixa-topo">
       <h1>Trigo no Rio Grande do Sul</h1>
-      <p>Área plantada, produção, rendimento e preço, 2000–2024, e a previsão da safra corrente.</p>
+      <p>Área plantada, produção, rendimento e preço, {periodo}, e a previsão da safra corrente.</p>
     </div>
     <PaginaCultura slug="trigo" />
   </div>

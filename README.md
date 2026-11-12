@@ -79,6 +79,9 @@ caminhos abaixo são para `--cultura soja` (padrão); `<c>` = slug da cultura.
 
 opcional (fora do orquestrador):
    coleta_umidade_solo.py         -> dados/clima/nasa_power_umidade_solo.csv  (compartilhado; lido pela etapa 6)
+   coleta_clima_nasa_power.py     -> dados/clima/nasa_power_diario.csv  (clima diário NASA POWER nos pontos das estações;
+                                     atualizado com poucos dias de atraso -- base para previsão durante a safra.
+                                     features_intrasafra.py --fonte nasa_power gera painel_<c>_clima_features_nasa_power.csv)
    sintese_multicultura.py        -> resultados/sintese/*  (consolida soja + milho + trigo; roda após os 3 pipelines)
    validacao_emater.py            -> resultados/validacao/<c>/*  (SIDRA/PAM x Emater-RS/Ascar; lê dados/emater/<c>_rs_emater.csv)
    coleta_conab.py                -> dados/conab/<c>_rs_conab.csv  (lê dados/conab/<c>/{areaPlantadaUF,producaoUF,produtividadeUF}.xls, baixados à mão)
@@ -499,6 +502,47 @@ Também dá para rodar qualquer script individualmente (de dentro de
 python coleta_sidra_pam.py --cultura soja
 python eda_clima.py --cultura soja
 ```
+
+### 5. Previsão durante a safra (nowcast)
+
+Durante a safra, a previsão pode usar o clima **já observado** (NASA POWER,
+atualizada com poucos dias de atraso) em vez de sortear a safra inteira:
+
+```bash
+cd pipeline
+python coleta_clima_nasa_power.py --inicio 2026-06-01          # atualiza o diário (mescla no CSV)
+for c in soja milho trigo; do python features_intrasafra.py --cultura $c --fonte nasa_power; done
+python nowcast.py --cultura soja --backtest   # valida NO MESMO dia do calendário (padrão: dia do último dado)
+python nowcast.py --cultura soja              # safra em curso -> nowcast_estadual.csv / nowcast_municipio.csv
+cd ../site && python build_dados.py           # o site passa a mostrar a previsão "atualizada"
+```
+
+Quando publicar: o ganho só aparece depois que a janela crítica começou
+(soja/milho: a partir de janeiro; trigo: a partir de outubro). Com a janela
+crítica completa, o backtest 2013–2024 deu: soja CRPS 19,3 → 9,0 % (erro do P50
+24,9 → 12,8 %), milho 23,5 → 17,8 %, trigo 24,2 → 21,1 %. O `build_dados.py` só
+publica o ganho se o backtest tiver o mesmo corte (dia do ano) da previsão.
+Para tirar a previsão atualizada do site, apague `nowcast_*.csv` da cultura.
+
+### 6. Atualização anual (nova safra no SIDRA/PAM)
+
+O IBGE publica a PAM do ano Y por volta de setembro/outubro de Y+1. Para
+incorporar uma safra nova sem baixar de novo os ~2,5 GB do INMET:
+
+```bash
+cd pipeline
+# clima: só o ano novo, mesclado nos CSVs existentes
+python coleta_inmet_rs.py --ano-inicio 2025 --ano-fim 2025 --incremental
+# produção: a série inteira é leve (API do SIDRA)
+for c in soja milho trigo; do python coleta_sidra_pam.py --cultura $c --ano-fim 2025; done
+# pareamento, painel, features, modelo e projeção (etapas 3–7) das 3 culturas
+python executar_pipeline.py --todas --a-partir-de 3
+# JSON do site
+cd ../site && python build_dados.py
+```
+
+Os textos do site leem o período de `meta.json` no build e a home escolhe a
+safra em curso pela data, então não há ano para trocar à mão no frontend.
 
 ## Solução de problemas
 
