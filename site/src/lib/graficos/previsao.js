@@ -55,7 +55,10 @@ export async function montarPrevisao(elId, cultura) {
           return linhas.join("<br/>");
         },
       },
-      legend: { data: ["Histórico", "Previsão (P50)", "Faixa P10–P90", ...(nc ? ["Atualizada"] : [])], formatter: (n) => ({ "Previsão (P50)": "Mais provável", "Faixa P10–P90": "8 em 10 cenários", "Atualizada": `Atualizada (clima até ${fmtData(nc.corte)})` }[n] ?? "Observado"), textStyle: { color: c.textoSuave }, top: 0 },
+      legend: { data: ["Histórico", "Previsão (P50)", "Faixa P10–P90", ...(nc ? ["Atualizada"] : [])], // rótulo "Atualizada" só existe com nowcast -- montar a string sem ele lançava
+      // TypeError (nc é null em soja/milho) e derrubava o gráfico inteiro
+      formatter: (n) => (n === "Atualizada" && nc ? `Atualizada (clima até ${fmtData(nc.corte)})`
+        : { "Previsão (P50)": "Mais provável", "Faixa P10–P90": "8 em 10 cenários" }[n] ?? "Observado"), textStyle: { color: c.textoSuave }, top: 0 },
       xAxis: { type: "category", data: anos.map((a) => anoSafra(cultura, a)), axisLine: { lineStyle: { color: c.borda } } },
       yAxis: { type: "value", name: "kg/ha", splitLine: { lineStyle: { color: c.borda } } },
       series: [
