@@ -1,7 +1,7 @@
 ---
 import { periodoHistorico } from "../lib/periodo";
 import { lerDado } from "../lib/dadosBuild";
-import { rotuloProvisorio } from "../lib/provisorio.js";
+import { rotuloProvisorio, escolherProvisorioResultado } from "../lib/provisorio.js";
 import { fmtInt, fmtMilhoes, anoSafra, CORES_CULTURA } from "../lib/formato.js";
 const periodo = periodoHistorico();
 interface Props {
@@ -35,7 +35,8 @@ const info = INFO[slug];
 const estadual = lerDado<any[]>(`estadual/${slug}.json`);
 const ultimoOficial = estadual?.at(-1) ?? null;
 // Safra mais recente: a provisória do IBGE (LSPA), se houver; senão a última da PAM.
-const provisorio = lerDado<{ anos: any[] }>(`provisorio/${slug}.json`)?.anos?.at(-1) ?? null;
+// (só levantamento feito com a colheita iniciada: o de janeiro ainda é previsão)
+const provisorio = escolherProvisorioResultado(lerDado<{ anos: any[] }>(`provisorio/${slug}.json`)?.anos);
 const ultimo = provisorio ?? ultimoOficial;
 const cor = CORES_CULTURA[slug];
 ---

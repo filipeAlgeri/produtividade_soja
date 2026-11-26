@@ -37,7 +37,7 @@ foi a primeira peça da v2 a entrar.
 ## `provisorio/{cultura}.json` (v1.4.0)
 
 ```json
-{"anos": [{"fonte": "IBGE/LSPA", "levantamento": "2026-10", "ano": 2026,
+{"anos": [{"fonte": "IBGE/LSPA", "levantamento": "2026-10", "ano": 2026, "colheita_iniciada": true,
            "area_plantada_ha": ..., "area_colhida_ha": ..., "producao_t": ..., "rendimento_kg_ha": ...}]}
 ```
 
@@ -45,7 +45,12 @@ Estimativa **estadual e provisória** do IBGE (LSPA, SIDRA 6588) para as safras
 que a PAM ainda não cobre: um registro por ano posterior ao último ano da PAM,
 do levantamento mais recente desse ano (`dados/lspa/<c>_rs_lspa.csv`, gerado
 por `pipeline/coleta_lspa.py`). Lista vazia quando não há ano provisório; o
-ano some sozinho quando a PAM dele é publicada. Nunca misturar com
+ano some sozinho quando a PAM dele é publicada. `colheita_iniciada` = o levantamento foi feito
+no mês de início da colheita ou depois (soja e milho: fevereiro; trigo:
+outubro, do ano da safra). Só esses valem como **resultado** da safra (cards
+"da safra" e conferência das previsões); antes disso o LSPA é uma previsão do
+IBGE — o levantamento de janeiro já estima a safra do ano. Ausente (JSON
+antigo) = tratar como `true`. Nunca misturar com
 `estadual/{cultura}.json` na mesma série: é outra fonte, ainda provisória.
 
 ## `municipios.json`

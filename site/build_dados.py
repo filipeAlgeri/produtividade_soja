@@ -251,10 +251,18 @@ def montar_clima_estadual() -> dict:
 JANELA_RAZAO_CONAB = 10
 
 
-def montar_provisorio(lspa: pd.DataFrame, ultimo_ano_pam: int) -> list[dict]:
+# Mês (do ano da safra, padrão SIDRA) em que a colheita começa no RS. Um
+# levantamento do LSPA feito ANTES disso é previsão do IBGE, não resultado: o
+# de janeiro já estima a safra do ano, inclusive o trigo que nem foi plantado.
+MES_INICIO_COLHEITA = {"soja": 2, "milho": 2, "trigo": 10}
+
+
+def montar_provisorio(lspa: pd.DataFrame, ultimo_ano_pam: int, mes_inicio_colheita: int = 1) -> list[dict]:
     """Safra(s) que a PAM ainda não tem, pela estimativa mais recente do LSPA
     (IBGE): um registro por ano > ultimo_ano_pam, do último levantamento desse
-    ano. Some sozinho quando a PAM do ano é publicada."""
+    ano. Some sozinho quando a PAM do ano é publicada. `colheita_iniciada` diz
+    se o levantamento é de quando a colheita já tinha começado -- só esses
+    entram nos números "da safra" e na conferência das previsões."""
     if lspa.empty:
         return []
     recentes = (lspa[lspa["ano"] > ultimo_ano_pam].sort_values("levantamento")
@@ -263,6 +271,8 @@ def montar_provisorio(lspa: pd.DataFrame, ultimo_ano_pam: int) -> list[dict]:
         "fonte": "IBGE/LSPA",
         "levantamento": f"{int(r.levantamento) // 100}-{int(r.levantamento) % 100:02d}",
         "ano": int(r.ano),
+        "colheita_iniciada": bool((int(r.levantamento) // 100, int(r.levantamento) % 100)
+                                  >= (int(r.ano), mes_inicio_colheita)),
         **{c: round(float(getattr(r, c)), 1) for c in
            ("area_plantada_ha", "area_colhida_ha", "producao_t", "rendimento_kg_ha")},
     } for r in recentes.itertuples()]
@@ -282,7 +292,8 @@ def montar_conferencia(prev_estadual: pd.DataFrame, pam: pd.Series, lspa_prov: l
     escala da PAM) > CONAB (levada à escala da PAM pela razão SIDRA/CONAB).
     Recebe as previsões ANTES de filtrar_previsoes -- é ali que estão os anos
     que a PAM já cobre."""
-    prov = {p["ano"]: p["rendimento_kg_ha"] for p in lspa_prov}
+    # estimativa feita antes da colheita é previsão do IBGE, não "colhido"
+    prov = {p["ano"]: p["rendimento_kg_ha"] for p in lspa_prov if p.get("colheita_iniciada", True)}
     linhas = []
     for _, p in prev_estadual.sort_values("ano").iterrows():
         ano = int(p["ano"])
@@ -571,7 +582,7 @@ def main() -> None:
 
         lspa_path = Path(cultura.path_lspa)
         lspa = pd.read_csv(lspa_path) if lspa_path.exists() else pd.DataFrame(columns=["ano", "levantamento"])
-        provisorio = montar_provisorio(lspa, int(estadual["ano"].max()))
+        provisorio = montar_provisorio(lspa, int(estadual["ano"].max()), MES_INICIO_COLHEITA[slug])
         escrever(DIR_SAIDA / "provisorio" / f"{slug}.json", {"anos": provisorio})
 
         previsoes = montar_previsoes(cultura, estadual, provisorio)

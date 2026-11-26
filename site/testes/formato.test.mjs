@@ -35,3 +35,25 @@ test("card ganha a estimativa do IBGE quando a safra dele tem provisório", () =
   // soja/milho: card é da safra 2026/27, o provisório é de 2025/26 -> não aparece
   assert.doesNotMatch(html, /2\.734/);
 });
+
+// --- revisão final ---
+import { escolherProvisorioResultado } from "../src/lib/provisorio.js";
+import { previsaoEstadualAtual } from "../src/lib/previsaoAtual.js";
+
+test("cards usam a última safra provisória com colheita iniciada, não a estimativa de janeiro", () => {
+  const anos = [
+    { ano: 2026, levantamento: "2026-12", colheita_iniciada: true, rendimento_kg_ha: 2734 },
+    { ano: 2027, levantamento: "2027-01", colheita_iniciada: false, rendimento_kg_ha: 3100 },
+  ];
+  assert.equal(escolherProvisorioResultado(anos).ano, 2026);
+  assert.equal(escolherProvisorioResultado([anos[1]]), null);
+  // JSON de contrato antigo, sem o campo: conta como resultado
+  assert.equal(escolherProvisorioResultado([{ ano: 2026, levantamento: "2026-10" }]).ano, 2026);
+});
+
+test("sem previsão (lista vazia) não quebra: linha nula e card com aviso", () => {
+  assert.equal(previsaoEstadualAtual("soja", { estadual: [], municipal: [] }, HOJE).linha, null);
+  const vazio = [{ estadual: [] }, { estadual: [] }, { estadual: [] }];
+  const { html } = cardsPrevisao(META, vazio, HOJE);
+  assert.match(html, /Sem previsão para a safra em curso/);
+});

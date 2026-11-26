@@ -18,6 +18,16 @@ export function cardsPrevisao(meta, previsoes, hoje = new Date(), provisorios = 
   const ultimoObs = meta?.ano_fim_modelo ?? meta?.anos_historico?.max;
   const html = CULTURAS.map((c, i) => {
     const { linha: prev, nowcast } = previsaoEstadualAtual(c, previsoes[i], hoje);
+    if (!prev) {
+      return `
+      <a class="card-cultura" href="/culturas/${c}" style="--cor-linha:${CORES_CULTURA[c]}">
+        <p class="rotulo">Previsão</p>
+        <h3>${NOMES_CULTURA[c]}</h3>
+        <p class="legenda" style="margin:0;color:var(--cor-texto-suave);font-size:0.85rem">
+          Sem previsão para a safra em curso: o modelo aguarda novo treino com os dados mais recentes.
+        </p>
+      </a>`;
+    }
     const base = nowcast
       ? `Previsão ${rotuloAtualizacao(nowcast)}.`
       : ultimoObs ? `Projeção com dados até a safra ${anoSafra(c, ultimoObs)}.` : "";

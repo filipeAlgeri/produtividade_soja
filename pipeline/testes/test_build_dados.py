@@ -59,3 +59,20 @@ def test_conferencia_cai_para_conab():
 
 def test_ano_fim_modelo():
     assert bd.ano_fim_modelo() == 2024
+
+
+# --- revisão final: estimativa de janeiro (antes da colheita) não é "resultado"
+
+def test_provisorio_marca_colheita_iniciada():
+    lspa = _lspa([(202612, 2026, 2734.0), (202701, 2027, 3100.0)])
+    prov = bd.montar_provisorio(lspa, ultimo_ano_pam=2025, mes_inicio_colheita=2)
+    assert [(p["ano"], p["colheita_iniciada"]) for p in prov] == [(2026, True), (2027, False)]
+
+
+def test_conferencia_ignora_lspa_antes_da_colheita():
+    prev = pd.DataFrame({"ano": [2026, 2027], "rend_ponderado_p10": [1791.2, 1790.3],
+                         "rend_ponderado_p50": [2741.7, 2755.3], "rend_ponderado_p90": [3136.8, 3161.6]})
+    prov = bd.montar_provisorio(_lspa([(202612, 2026, 2734.0), (202701, 2027, 3100.0)]),
+                                ultimo_ano_pam=2025, mes_inicio_colheita=2)
+    conf = bd.montar_conferencia(prev, pd.Series({2025: 2012.0}), prov, None, None, ultimo_ano_treino=2024)
+    assert [(c["ano"], c["fonte"]) for c in conf] == [(2026, "LSPA")]
