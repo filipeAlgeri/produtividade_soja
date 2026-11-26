@@ -2,6 +2,8 @@ import { echarts, iniciar, aoMudarTema, observarRedimensionamento, coresTema, CO
 import { buscarJSON, mostrarErro } from "../dados.js";
 import { anoSafra, rotuloSafra, fmtInt, fmtNum, fmtProb, textoFaixa } from "../formato.js";
 import { fmtData } from "../previsaoAtual.js";
+import { anosPrevisaoFuturos } from "../formato.js";
+import { buscarProvisorio, rotuloProvisorio } from "../provisorio.js";
 
 /** Rendimento histórico + previsão P10/P50/P90 dos próximos anos, num só
  *  gráfico -- o P50 e a faixa "nascem" exatamente no último ano observado,
@@ -9,12 +11,14 @@ import { fmtData } from "../previsaoAtual.js";
 export async function montarPrevisao(elId, cultura) {
   const el = document.getElementById(elId);
   try {
-    const [estadual, previsao] = await Promise.all([
+    const [estadual, previsaoBruta, provisorio] = await Promise.all([
       buscarJSON(`/data/estadual/${cultura}.json`),
       buscarJSON(`/data/previsoes/${cultura}.json`),
+      buscarProvisorio(cultura),
     ]);
 
     const ultimoAnoHist = Math.max(...estadual.map((d) => d.ano));
+    const previsao = { ...previsaoBruta, estadual: anosPrevisaoFuturos(previsaoBruta.estadual, ultimoAnoHist) };
     const ultimoRendHist = estadual.find((d) => d.ano === ultimoAnoHist).rendimento_kg_ha;
     const anos = [...estadual.map((d) => d.ano), ...previsao.estadual.map((d) => d.ano)];
 
@@ -48,6 +52,8 @@ export async function montarPrevisao(elId, cultura) {
           if (p10[i] != null && p90[i] != null && anos[i] !== ultimoAnoHist) {
             linhas.push(`8 de cada 10 cenários: ${Math.round(p10[i]).toLocaleString("pt-BR")}–${Math.round(p90[i]).toLocaleString("pt-BR")} kg/ha`);
           }
+          const prov = provisorio.anos.find((p) => p.ano === anos[i]);
+          if (prov) linhas.push(`<strong>${fmtInt(prov.rendimento_kg_ha)} kg/ha</strong> — ${rotuloProvisorio(prov)}`);
           if (nc && anos[i] === nc.ano) {
             linhas.push(`<strong>Atualizada (clima até ${fmtData(nc.corte)})</strong>: ${fmtInt(nc.linha.rend_ponderado_p50)} kg/ha`,
               `faixa ${fmtInt(nc.linha.rend_ponderado_p10)}–${fmtInt(nc.linha.rend_ponderado_p90)} kg/ha`);
@@ -55,10 +61,16 @@ export async function montarPrevisao(elId, cultura) {
           return linhas.join("<br/>");
         },
       },
-      legend: { data: ["Histórico", "Previsão (P50)", "Faixa P10–P90", ...(nc ? ["Atualizada"] : [])], // rótulo "Atualizada" só existe com nowcast -- montar a string sem ele lançava
-      // TypeError (nc é null em soja/milho) e derrubava o gráfico inteiro
-      formatter: (n) => (n === "Atualizada" && nc ? `Atualizada (clima até ${fmtData(nc.corte)})`
-        : { "Previsão (P50)": "Mais provável", "Faixa P10–P90": "8 em 10 cenários" }[n] ?? "Observado"), textStyle: { color: c.textoSuave }, top: 0 },
+      legend: {
+        data: ["Histórico", "Previsão (P50)", "Faixa P10–P90",
+          ...(provisorio.anos.length ? ["Estimativa IBGE (provisória)"] : []), ...(nc ? ["Atualizada"] : [])],
+        // o rótulo "Atualizada" só existe com nowcast -- montá-lo sem ele lançava
+        // TypeError (nc é null em soja/milho) e derrubava o gráfico inteiro
+        formatter: (n) => (n === "Atualizada" && nc ? `Atualizada (clima até ${fmtData(nc.corte)})`
+          : { "Previsão (P50)": "Mais provável", "Faixa P10–P90": "8 em 10 cenários",
+              "Estimativa IBGE (provisória)": "Estimativa IBGE (provisória)" }[n] ?? "Observado"),
+        textStyle: { color: c.textoSuave }, top: 0, type: "scroll",
+      },
       xAxis: { type: "category", data: anos.map((a) => anoSafra(cultura, a)), axisLine: { lineStyle: { color: c.borda } } },
       yAxis: { type: "value", name: "kg/ha", splitLine: { lineStyle: { color: c.borda } } },
       series: [
@@ -70,6 +82,11 @@ export async function montarPrevisao(elId, cultura) {
         },
         { name: "Histórico", type: "line", data: historico, lineStyle: { color: cor, width: 2.5 }, itemStyle: { color: cor } },
         { name: "Previsão (P50)", type: "line", data: p50, lineStyle: { color: cor, width: 2.5, type: "dashed" }, itemStyle: { color: cor } },
+        ...(provisorio.anos.length ? [{
+          name: "Estimativa IBGE (provisória)", type: "scatter", symbol: "emptyCircle", symbolSize: 11, z: 4,
+          data: anos.map((a) => provisorio.anos.find((p) => p.ano === a)?.rendimento_kg_ha ?? null),
+          itemStyle: { color: cor, borderColor: cor, borderWidth: 2 },
+        }] : []),
         ...(nc ? [{
           name: "Atualizada", type: "scatter", symbol: "diamond", symbolSize: 14, z: 5,
           data: anos.map((a) => (a === nc.ano ? nc.linha.rend_ponderado_p50 : null)),

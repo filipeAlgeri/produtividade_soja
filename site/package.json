@@ -12,7 +12,8 @@
     "build": "astro build",
     "preview": "astro preview",
     "dados": "python3 build_dados.py",
-    "deploy:build": "python3 build_dados.py && astro build"
+    "deploy:build": "python3 build_dados.py && astro build",
+    "test": "node --test testes/*.test.mjs"
   },
   "dependencies": {
     "astro": "^7.3.2",

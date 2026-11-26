@@ -83,3 +83,10 @@ export function fmtProb(p) {
   if (p > 0 && p < 0.05) return "menos de 5%";
   return `${Math.round(p * 100)}%`;
 }
+
+/** Previsões só de anos sem dado observado: um ano que aparece observado e
+ *  previsto duplica a categoria no eixo do gráfico (e o quebra). O JSON já vem
+ *  filtrado (build_dados.filtrar_previsoes); isto protege contra um JSON velho. */
+export function anosPrevisaoFuturos(linhasPrevisao, ultimoAnoObservado) {
+  return linhasPrevisao.filter((d) => d.ano > ultimoAnoObservado);
+}

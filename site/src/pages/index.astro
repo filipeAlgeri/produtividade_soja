@@ -9,7 +9,8 @@ import { cardsPrevisao, CULTURAS } from "../lib/cardsPrevisao.js";
 // script abaixo só refaz se a safra em curso mudou desde então.
 const meta = lerDado("meta.json");
 const previsoes = CULTURAS.map((c) => lerDado(`previsoes/${c}.json`));
-const htmlCards = meta && previsoes.every(Boolean) ? cardsPrevisao(meta, previsoes) : null;
+const provisorios = CULTURAS.map((c) => lerDado(`provisorio/${c}.json`) ?? { anos: [] });
+const htmlCards = meta && previsoes.every(Boolean) ? cardsPrevisao(meta, previsoes, new Date(), provisorios) : null;
 ---
 <Base titulo="Início">
   <div class="envolucro">
@@ -51,6 +52,7 @@ const htmlCards = meta && previsoes.every(Boolean) ? cardsPrevisao(meta, previso
   import { buscarJSON } from "../lib/dados.js";
   import { anoSafraCorrente } from "../lib/formato.js";
   import { cardsPrevisao, CULTURAS } from "../lib/cardsPrevisao.js";
+  import { buscarProvisorio } from "../lib/provisorio.js";
 
   // Os cards já vêm no HTML (build). Só busca e refaz se: (a) o build não
   // tinha os dados, ou (b) a safra em curso hoje é outra que a do build
@@ -61,11 +63,12 @@ const htmlCards = meta && previsoes.every(Boolean) ? cardsPrevisao(meta, previso
     const anosHoje = CULTURAS.map((c) => anoSafraCorrente(c)).join(",");
     if (anosBuild === anosHoje) return;
     try {
-      const [meta, ...previsoes] = await Promise.all([
+      const [meta, provisorios, ...previsoes] = await Promise.all([
         buscarJSON("/data/meta.json"),
+        Promise.all(CULTURAS.map(buscarProvisorio)),
         ...CULTURAS.map((c) => buscarJSON(`/data/previsoes/${c}.json`)),
       ]);
-      container.innerHTML = cardsPrevisao(meta, previsoes).html;
+      container.innerHTML = cardsPrevisao(meta, previsoes, new Date(), provisorios).html;
     } catch (erro) {
       console.error(erro);
       if (!anosBuild) container.innerHTML = `<p class="carregando">Não foi possível carregar as previsões agora.</p>`;
