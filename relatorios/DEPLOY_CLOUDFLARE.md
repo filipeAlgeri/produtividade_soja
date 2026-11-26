@@ -167,6 +167,7 @@ raiz, a opção anterior (delegar para a Cloudflare) é o caminho mais simples.
 
 - **Todo push em `main`** dispara um novo build+deploy de produção
   automaticamente. Nada a fazer além de `git push`.
+- **Todo mês (dia 20)** a rotina `atualiza-lspa.yml` abre um PR contra `main` com a estimativa nova do IBGE (LSPA); o deploy só acontece quando o PR é mesclado. Ver README, seção "Atualização mensal do LSPA".
 - **Toda branch/PR** ganha uma URL de preview própria — útil para revisar uma
   mudança do site antes de ir para `main`.
 - **Atualizar os dados** (nova safra fechada pela PAM, novo ano do INMET):

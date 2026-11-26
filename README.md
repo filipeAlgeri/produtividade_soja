@@ -544,6 +544,27 @@ cd ../site && python build_dados.py
 Os textos do site leem o período de `meta.json` no build e a home escolhe a
 safra em curso pela data, então não há ano para trocar à mão no frontend.
 
+### 7. Atualização mensal do LSPA (safra mais recente)
+
+Entre a colheita e a PAM (que sai ~1 ano depois), o site mostra a estimativa
+**estadual e provisória** do IBGE para a safra mais recente: o LSPA
+(SIDRA 6588), guardado em `dados/lspa/<c>_rs_lspa.csv` por
+`pipeline/coleta_lspa.py`.
+
+A rotina `.github/workflows/atualiza-lspa.yml` roda todo **dia 20**: busca o
+último levantamento, valida (valor não numérico ou rendimento implausível =
+falha, nada gravado; variação > 25 % = aviso "revisar" no PR), confere que o
+site builda e **abre um PR contra `main`** com o resumo. Se não houver
+levantamento novo, termina sem PR. Ela nunca publica sozinha: o deploy só
+acontece quando você mescla o PR.
+
+- **Pré-requisito (uma vez):** Settings → Actions → General → marcar
+  "Allow GitHub Actions to create and approve pull requests".
+- **Rodar à mão:** aba Actions → "Atualiza LSPA (mensal)" → Run workflow;
+  ou localmente `cd pipeline && python coleta_lspa.py`.
+- **Depois de mesclar o PR da rotina**, traga `main` para `staging` antes da
+  próxima release: `git checkout staging && git pull && git merge origin/main && git push`.
+
 ## Solução de problemas
 
 - **Erro 403 ou de conexão na etapa 1 ou 2**: as APIs do SIDRA e do INMET
