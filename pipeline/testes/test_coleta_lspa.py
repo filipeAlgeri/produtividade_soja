@@ -146,3 +146,14 @@ def test_coletar_falha_de_validacao_nao_grava_nada(tmp_path):
     with pytest.raises(ValueError):
         cl.coletar(_fonte({202610: ruim}), dir_saida=tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_coletar_completa_cultura_atrasada(tmp_path):
+    # soja e milho já têm 202610; o trigo não (edição à mão, falha parcial...)
+    fonte = _fonte({202609: OUT_2026, 202610: OUT_2026})
+    cl.coletar(fonte, levantamentos=[202609, 202610], dir_saida=tmp_path)
+    trigo = pd.read_csv(tmp_path / "trigo_rs_lspa.csv")
+    trigo[trigo["levantamento"] != 202610].to_csv(tmp_path / "trigo_rs_lspa.csv", index=False)
+    texto, mudou = cl.coletar(fonte, dir_saida=tmp_path)
+    assert mudou
+    assert pd.read_csv(tmp_path / "trigo_rs_lspa.csv")["levantamento"].tolist() == [202609, 202610]

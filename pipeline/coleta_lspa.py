@@ -207,7 +207,11 @@ def coletar(buscar=None, levantamentos: list[int] | None = None,
     originais = {c: h.copy() for c, h in historicos.items()}
 
     if levantamentos is None:
-        ultimo = max((int(h["levantamento"].max()) for h in historicos.values() if not h.empty), default=None)
+        # parte da cultura mais ATRASADA: se uma ficou sem um levantamento que as
+        # outras têm (edição à mão, falha parcial), ela é completada; rebuscar
+        # o que as outras já têm não muda nada (mesclar é idempotente)
+        maximos = [None if h.empty else int(h["levantamento"].max()) for h in historicos.values()]
+        ultimo = None if None in maximos else min(maximos)
         levantamentos = levantamentos_pendentes([int(p["id"]) for p in buscar(URL_PERIODOS)], ultimo)
 
     blocos, avisos = [], []

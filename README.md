@@ -551,17 +551,23 @@ Entre a colheita e a PAM (que sai ~1 ano depois), o site mostra a estimativa
 (SIDRA 6588), guardado em `dados/lspa/<c>_rs_lspa.csv` por
 `pipeline/coleta_lspa.py`.
 
-A rotina `.github/workflows/atualiza-lspa.yml` roda todo **dia 20**: busca o
-último levantamento, valida (valor não numérico ou rendimento implausível =
-falha, nada gravado; variação > 25 % = aviso "revisar" no PR), confere que o
-site builda e **abre um PR contra `main`** com o resumo. Se não houver
-levantamento novo, termina sem PR. Ela nunca publica sozinha: o deploy só
-acontece quando você mescla o PR.
+A rotina `.github/workflows/atualiza-lspa.yml` roda todo **dia 20** (a lógica
+fica em `.github/scripts/atualiza_lspa.sh`): busca **todos** os levantamentos
+publicados que faltam no histórico (inclusive dois no mesmo mês, se o IBGE
+atrasar), valida (valor não numérico ou rendimento implausível = falha, nada
+gravado; variação > 25 % ou 2ª safra do milho incompleta = aviso "revisar" no
+PR), confere que o site builda e **abre um PR contra `main`** com o resumo. Se
+já houver um PR de LSPA aberto, o levantamento novo entra **nesse mesmo PR**
+(nunca dois PRs de LSPA brigando pelos mesmos arquivos). Sem levantamento novo,
+termina sem PR. Enquanto `main` não tiver a rotina (antes da release), ela não
+faz nada. Nunca publica sozinha: o deploy só acontece quando você mescla o PR.
+Dependências com versão fixa em `pipeline/requirements-lspa.txt`.
 
 - **Pré-requisito (uma vez):** Settings → Actions → General → marcar
   "Allow GitHub Actions to create and approve pull requests".
 - **Rodar à mão:** aba Actions → "Atualiza LSPA (mensal)" → Run workflow;
-  ou localmente `cd pipeline && python coleta_lspa.py`.
+  ou localmente `cd pipeline && python coleta_lspa.py`. Para testar a rotina
+  inteira sem push nem PR: `LSPA_DRY_RUN=1 bash .github/scripts/atualiza_lspa.sh`.
 - **Depois de mesclar o PR da rotina**, traga `main` para `staging` antes da
   próxima release: `git checkout staging && git pull && git merge origin/main && git push`.
 
