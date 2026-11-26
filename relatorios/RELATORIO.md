@@ -175,6 +175,25 @@ Adotado na soja. **No milho o mesmo teste reprovou o joelho** (ver
 `RELATORIO_milho.md`) e no trigo ele não ajuda — ficam com a tendência linear.
 O site mostra essa conferência em "Previsões que já dá para conferir".
 
+**Atualização (2026-11-26) — conferência com o IBGE.** A PAM 2025 saiu e o
+LSPA (estimativa mensal do IBGE) já cobre 2025/26; a conferência passou a usar
+a melhor fonte de cada ano (PAM > LSPA > CONAB), sem o ajuste de escala da
+CONAB. As previsões continuam as treinadas até 2023/24:
+
+| Safra | Fonte | Colhido | P50 | Faixa P10–P90 | Erro do P50 |
+|---|---|---|---|---|---|
+| Soja 2024/25 | PAM (oficial) | 2.012 | 2.748 | 1.773–3.135 ✓ | +36,6 % |
+| Soja 2025/26 | LSPA (provisória) | 2.734 | 2.742 | 1.791–3.137 ✓ | +0,3 % |
+| Milho 2024/25 | PAM | 7.359 | 7.234 | ✓ | −1,7 % |
+| Milho 2025/26 | LSPA | 7.728 | 7.567 | ✓ | −2,1 % |
+| Trigo 2025 | PAM | 2.948 | 2.708 | ✓ | −8,1 % |
+| Trigo 2026 | LSPA (colheita em curso) | 2.647 | 2.732 | ✓ | +3,2 % |
+
+As seis caem dentro da faixa. A soja 2024/25 (seca) ficou bem abaixo do mais
+provável — a mesma cauda de quebra curta descrita na calibração. Para o trigo
+2026, a previsão atualizada com o clima observado (nowcast) dizia 2.413
+(1.682–3.064): também dentro, 8,8 % abaixo do LSPA.
+
 ### Previsão durante a safra (nowcast, `pipeline/nowcast.py`)
 
 A projeção sorteia o clima da safra inteira. Durante a safra, cada cenário
