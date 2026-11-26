@@ -291,11 +291,17 @@ def montar_conferencia(prev_estadual: pd.DataFrame, pam: pd.Series, lspa_prov: l
     melhor fonte de cada ano: PAM (oficial) > LSPA (IBGE, provisória; mesma
     escala da PAM) > CONAB (levada à escala da PAM pela razão SIDRA/CONAB).
     Recebe as previsões ANTES de filtrar_previsoes -- é ali que estão os anos
-    que a PAM já cobre."""
+    que a PAM já cobre. Com a coluna `treino` (projeções de retreinos
+    anteriores, vintages/), cada safra usa a previsão MAIS RECENTE feita sem
+    ter visto o resultado (treino < ano)."""
     # estimativa feita antes da colheita é previsão do IBGE, não "colhido"
     prov = {p["ano"]: p["rendimento_kg_ha"] for p in lspa_prov if p.get("colheita_iniciada", True)}
+    prev = prev_estadual.copy()
+    if "treino" not in prev:
+        prev["treino"] = ultimo_ano_treino
+    prev = prev[prev["ano"] > prev["treino"]].sort_values(["ano", "treino"]).groupby("ano").tail(1)
     linhas = []
-    for _, p in prev_estadual.sort_values("ano").iterrows():
+    for _, p in prev.iterrows():
         ano = int(p["ano"])
         if ano <= ultimo_ano_treino:
             continue
@@ -309,7 +315,7 @@ def montar_conferencia(prev_estadual: pd.DataFrame, pam: pd.Series, lspa_prov: l
             continue
         p10, p50, p90 = (float(p[f"rend_ponderado_{q}"]) for q in ("p10", "p50", "p90"))
         linhas.append({
-            "ano": ano, "fonte": fonte, "observado_kg_ha": round(obs, 1),
+            "ano": ano, "fonte": fonte, "observado_kg_ha": round(obs, 1), "treino": int(p["treino"]),
             "p10": round(p10, 1), "p50": round(p50, 1), "p90": round(p90, 1),
             "dentro_p10_p90": bool(p10 <= obs <= p90),
             "erro_p50_pct": round(100 * (p50 - obs) / obs, 1),
@@ -419,12 +425,12 @@ def montar_previsoes(cultura, estadual_sidra: pd.DataFrame | None = None,
                      provisorio: list[dict] | None = None) -> dict:
     dir_proj = cultura.dir_projecao
 
-    estadual = pd.read_csv(dir_proj / "projecao_estadual.csv").round(1)
-    municipal = (
-        pd.read_csv(dir_proj / "projecao_municipio.csv")
-        .rename(columns={"codigo_municipio": "codigo"})
-        .round(1)
-    )
+    # 1 casa para kg/ha, ha e t; a chance de quebra é uma fração (0-1) e
+    # precisa de 3 -- com 1 casa, 0,28 virava 0,3 e o site mostrava 30%
+    casas = lambda df: df.round({c: 3 if c == "prob_quebra_20" else 1 for c in df.columns})
+    estadual = casas(pd.read_csv(dir_proj / "projecao_estadual.csv"))
+    municipal = casas(pd.read_csv(dir_proj / "projecao_municipio.csv")
+                      .rename(columns={"codigo_municipio": "codigo"}))
 
     bt_muni = pd.read_csv(dir_proj / "backtest_municipal.csv")
     rendimento_por_metodo = (
@@ -480,7 +486,15 @@ def montar_previsoes(cultura, estadual_sidra: pd.DataFrame | None = None,
             backtest["conferencia_conab"] = conf
         conab, razao = _conab_e_razao(cultura, estadual_sidra)
         pam = estadual_sidra.set_index("ano")["rendimento_kg_ha"]
-        conferencia = montar_conferencia(estadual, pam, provisorio or [], conab, razao, ano_fim_modelo())
+        # previsões de retreinos anteriores (vintages/treino_<ano>/) também
+        # entram: a safra 2024/25 só foi prevista "às cegas" pelo modelo
+        # treinado até 2023/24
+        previstas = [estadual.assign(treino=ano_fim_modelo())]
+        for arq in sorted((dir_proj / "vintages").glob("treino_*/projecao_estadual.csv")):
+            previstas.append(pd.read_csv(arq).round(1).assign(treino=int(arq.parent.name.split("_")[1])))
+        previstas = pd.concat(previstas, ignore_index=True)
+        conferencia = montar_conferencia(previstas, pam, provisorio or [], conab, razao,
+                                         int(previstas["treino"].min()))
         if conferencia:
             backtest["conferencia"] = conferencia
         # só depois da conferência: ela precisa das previsões dos anos que a PAM já cobre

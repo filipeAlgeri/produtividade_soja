@@ -179,13 +179,14 @@ export async function montarConferenciaConab(idContainer, cultura) {
       <div class="tabela-caixa">
         <table class="tabela-dados">
           <thead><tr>
-            <th>Safra</th><th>Colhido</th><th>Fonte</th><th>Previsão mais provável</th>
+            <th>Safra</th><th>Colhido</th><th>Fonte</th><th>Previsto com dados até</th><th>Previsão mais provável</th>
             <th>Faixa (8 em 10 cenários)</th><th>Erro da previsão</th><th>Na faixa?</th>
           </tr></thead>
           <tbody>${linhas.map((d) => `<tr>
             <td>${anoSafra(cultura, d.ano)}</td>
             <td>${kg(d.observado_kg_ha)} kg/ha</td>
             <td>${FONTES[d.fonte] ?? d.fonte}</td>
+            <td>${d.treino != null ? `safra ${anoSafra(cultura, d.treino)}` : "—"}</td>
             <td>${kg(d.p50)} kg/ha</td>
             <td>${kg(d.p10)} – ${kg(d.p90)}</td>
             <td>${d.erro_p50_pct > 0 ? "+" : ""}${fmtNum(d.erro_p50_pct, 1)}%</td>

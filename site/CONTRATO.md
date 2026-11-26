@@ -185,8 +185,12 @@ ano da PAM** (previsão só de ano sem dado oficial; o mesmo vale para o
 
 `conferencia` (opcional, v1.4.0): previsões feitas sem o modelo ter visto o
 resultado (ano > `meta.ano_fim_modelo`), contra a melhor fonte de cada ano —
-`[{ano, fonte: "PAM"|"LSPA"|"CONAB", observado_kg_ha, p10, p50, p90,
-dentro_p10_p90, erro_p50_pct}]`. PAM e LSPA entram sem ajuste (mesmo instituto
+`[{ano, fonte: "PAM"|"LSPA"|"CONAB", observado_kg_ha, treino, p10, p50, p90,
+dentro_p10_p90, erro_p50_pct}]`. `treino` = último ano com que o modelo que fez
+aquela previsão foi treinado: cada safra usa a previsão mais recente feita sem
+ver o resultado, inclusive de retreinos anteriores
+(`resultados/projecao/<c>/vintages/treino_<ano>/`, arquivados por
+`projecao_clima.py` antes de sobrescrever). PAM e LSPA entram sem ajuste (mesmo instituto
 e escala); CONAB é levada à escala da PAM pela razão média SIDRA/CONAB. Usa as
 previsões **antes** do filtro acima. Substitui `conferencia_conab`, mantido
 por compatibilidade.

@@ -77,3 +77,32 @@ def test_conferencia_ignora_lspa_antes_da_colheita():
                                 ultimo_ano_pam=2025, mes_inicio_colheita=2)
     conf = bd.montar_conferencia(prev, pd.Series({2025: 2012.0}), prov, None, None, ultimo_ano_treino=2024)
     assert [(c["ano"], c["fonte"]) for c in conf] == [(2026, "LSPA")]
+
+
+# --- retreino: o histórico de previsões não pode sumir ---------------------
+
+def _proj(anos, p50):
+    return pd.DataFrame({"ano": anos, "rend_ponderado_p10": [p * 0.7 for p in p50],
+                         "rend_ponderado_p50": p50, "rend_ponderado_p90": [p * 1.1 for p in p50]})
+
+
+def test_conferencia_usa_a_previsao_mais_recente_fora_da_amostra():
+    # safra 2025: só a previsão treinada até 2024 é fora da amostra;
+    # safra 2026: a treinada até 2025 (mais recente) vence a de 2024
+    prev = pd.concat([_proj([2025, 2026, 2027], [2748, 2742, 2755]).assign(treino=2024),
+                      _proj([2026, 2027, 2028], [2597, 2644, 2623]).assign(treino=2025)])
+    pam = pd.Series({2025: 2012.0})
+    prov = [{"ano": 2026, "rendimento_kg_ha": 2734.0, "colheita_iniciada": True}]
+    conf = bd.montar_conferencia(prev, pam, prov, None, None, ultimo_ano_treino=2024)
+    assert [(c["ano"], c["p50"], c["treino"]) for c in conf] == [(2025, 2748.0, 2024), (2026, 2597.0, 2025)]
+
+
+def test_prob_quebra_nao_perde_precisao():
+    # a tabela de projeções era arredondada a 1 casa: 0,28 virava 0,3 (30%)
+    from culturas import get_cultura
+    c = get_cultura("soja")
+    csv = pd.read_csv(c.dir_projecao / "projecao_estadual.csv").set_index("ano")["prob_quebra_20"]
+    estadual = bd.montar_estadual(c, bd.carregar_ipca())
+    saida = bd.montar_previsoes(c, estadual, [])
+    for linha in saida["estadual"]:
+        assert linha["prob_quebra_20"] == pytest.approx(csv.loc[linha["ano"]], abs=0.001)
