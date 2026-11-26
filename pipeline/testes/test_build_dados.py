@@ -58,7 +58,8 @@ def test_conferencia_cai_para_conab():
 
 
 def test_ano_fim_modelo():
-    assert bd.ano_fim_modelo() == 2024
+    # projeções retreinadas com o clima do INMET 2025 (safra 2024/25): projetam a partir de 2026
+    assert bd.ano_fim_modelo() == 2025
 
 
 # --- revisão final: estimativa de janeiro (antes da colheita) não é "resultado"
