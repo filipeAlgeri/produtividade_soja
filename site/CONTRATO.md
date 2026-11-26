@@ -19,13 +19,34 @@ foi a primeira peça da v2 a entrar.
 
 ```json
 {
-  "versao_contrato": "1.0.0",
-  "gerado_em": "2026-09-11T17:36:58+00:00",
+  "versao_contrato": "1.4.0",
+  "gerado_em": "2026-11-26T17:36:58+00:00",
   "culturas": ["soja", "milho", "trigo"],
-  "anos_historico": {"min": 2000, "max": 2024},
+  "anos_historico": {"min": 2000, "max": 2025},
+  "ano_fim_modelo": 2024,
   "fontes": ["IBGE/SIDRA, tabela 1612 ...", "..."]
 }
 ```
+
+`anos_historico` é o período da PAM (dado oficial). `ano_fim_modelo` (v1.4.0)
+é o último ano com que as projeções foram treinadas — pode ficar atrás da PAM
+(a PAM 2025 entrou sem retreinar o modelo, por falta do clima do INMET de
+2025). Textos do tipo "projeção com dados até a safra X" usam
+`ano_fim_modelo`, nunca `anos_historico.max`.
+
+## `provisorio/{cultura}.json` (v1.4.0)
+
+```json
+{"anos": [{"fonte": "IBGE/LSPA", "levantamento": "2026-10", "ano": 2026,
+           "area_plantada_ha": ..., "area_colhida_ha": ..., "producao_t": ..., "rendimento_kg_ha": ...}]}
+```
+
+Estimativa **estadual e provisória** do IBGE (LSPA, SIDRA 6588) para as safras
+que a PAM ainda não cobre: um registro por ano posterior ao último ano da PAM,
+do levantamento mais recente desse ano (`dados/lspa/<c>_rs_lspa.csv`, gerado
+por `pipeline/coleta_lspa.py`). Lista vazia quando não há ano provisório; o
+ano some sozinho quando a PAM dele é publicada. Nunca misturar com
+`estadual/{cultura}.json` na mesma série: é outra fonte, ainda provisória.
 
 ## `municipios.json`
 
@@ -153,6 +174,18 @@ com clima **sorteado** (como numa previsão real); registra a faixa P10–P90
 prevista para o estado e se o valor observado caiu dentro dela. É o que
 permite ao site dizer, com base em dado, quantas safras passadas a faixa
 acertou — em vez de só afirmar a cobertura nominal de 80 %.
+**Desde a v1.4.0, `estadual` e `municipal` só têm anos posteriores ao último
+ano da PAM** (previsão só de ano sem dado oficial; o mesmo vale para o
+`nowcast`).
+
+`conferencia` (opcional, v1.4.0): previsões feitas sem o modelo ter visto o
+resultado (ano > `meta.ano_fim_modelo`), contra a melhor fonte de cada ano —
+`[{ano, fonte: "PAM"|"LSPA"|"CONAB", observado_kg_ha, p10, p50, p90,
+dentro_p10_p90, erro_p50_pct}]`. PAM e LSPA entram sem ajuste (mesmo instituto
+e escala); CONAB é levada à escala da PAM pela razão média SIDRA/CONAB. Usa as
+previsões **antes** do filtro acima. Substitui `conferencia_conab`, mantido
+por compatibilidade.
+
 `conferencia_conab` (opcional, v1.2.0): safras que o modelo projetou **sem ter
 visto** (ano > último ano do SIDRA) e que a CONAB já estimou — `{razao_sidra_conab,
 anos_razao, por_ano: [{ano, conab_kg_ha, equivalente_sidra_kg_ha, p10, p50, p90,
