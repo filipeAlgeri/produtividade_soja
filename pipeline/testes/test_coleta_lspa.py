@@ -82,3 +82,67 @@ def test_mesclar_substitui_revisao():
     revisado = _linha(202610, 2650.0, 2_011_000.0, baixado="2026-11-26")
     m = cl.mesclar(hist, revisado)
     assert len(m) == 1 and m.iloc[0]["rendimento_kg_ha"] == 2650.0
+
+
+# --- pendências menores ---------------------------------------------------
+
+@pytest.mark.parametrize("cultura,marcador", [("soja", "X"), ("soja", "-"), ("trigo", "X"), ("trigo", "-")])
+def test_parse_marcadores_em_soja_e_trigo(cultura, marcador):
+    ruim = {k: dict(v) for k, v in OUT_2026.items()}
+    ruim[cultura]["36"] = marcador
+    with pytest.raises(ValueError):
+        cl.parse_resposta(linhas_api(ruim))
+
+
+def test_parse_milho_2a_safra_parcial_gera_aviso():
+    parcial = {k: dict(v) for k, v in OUT_2026.items()}
+    parcial["milho2"] = {"109": "5000", "216": "-", "35": "-", "36": "-"}
+    avisos = []
+    m = cl.parse_resposta(linhas_api(parcial), avisos=avisos)["milho"].iloc[0]
+    assert m["producao_t"] == 6_436_211          # parcial: não soma
+    assert len(avisos) == 1 and "2ª safra" in avisos[0] and "revisar" in avisos[0]
+
+
+def test_levantamentos_pendentes():
+    periodos = [202608, 202609, 202610, 202611, 202612]
+    assert cl.levantamentos_pendentes(periodos, None) == [202612]          # sem histórico: só o último
+    assert cl.levantamentos_pendentes(periodos, 202610) == [202611, 202612]  # dois no mesmo mês: os dois
+    assert cl.levantamentos_pendentes(periodos, 202612) == []
+
+
+def _fonte(respostas):
+    """Fonte falsa: levantamento -> valores (OUT_2026 por padrão), sem rede."""
+    def buscar(url):
+        if "periodos" in url:
+            return [{"id": str(p)} for p in sorted(respostas)]
+        lev = int(url.split("/p/")[1].split("/")[0])
+        return linhas_api(respostas[lev], periodo=str(lev))
+    return buscar
+
+
+def test_coletar_duas_vezes_nao_muda_o_arquivo(tmp_path):
+    fonte = _fonte({202610: OUT_2026})
+    texto1, mudou1 = cl.coletar(fonte, dir_saida=tmp_path)
+    antes = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    texto2, mudou2 = cl.coletar(fonte, dir_saida=tmp_path)
+    assert mudou1 and not mudou2
+    assert "sem mudança" in texto2
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == antes
+    assert set(antes) == {"soja_rs_lspa.csv", "milho_rs_lspa.csv", "trigo_rs_lspa.csv"}
+
+
+def test_coletar_busca_todos_os_levantamentos_que_faltam(tmp_path):
+    cl.coletar(_fonte({202610: OUT_2026}), dir_saida=tmp_path)
+    nov = {k: dict(v) for k, v in OUT_2026.items()}
+    nov["trigo"]["36"] = "2700"
+    texto, mudou = cl.coletar(_fonte({202610: OUT_2026, 202611: nov, 202612: nov}), dir_saida=tmp_path)
+    trigo = pd.read_csv(tmp_path / "trigo_rs_lspa.csv")
+    assert mudou and trigo["levantamento"].tolist() == [202610, 202611, 202612]
+
+
+def test_coletar_falha_de_validacao_nao_grava_nada(tmp_path):
+    ruim = {k: dict(v) for k, v in OUT_2026.items()}
+    ruim["trigo"]["36"] = "9000"   # fora da faixa
+    with pytest.raises(ValueError):
+        cl.coletar(_fonte({202610: ruim}), dir_saida=tmp_path)
+    assert list(tmp_path.iterdir()) == []

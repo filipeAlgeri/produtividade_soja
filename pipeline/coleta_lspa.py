@@ -24,7 +24,7 @@ levantamento anterior do mesmo ano não bloqueia (quebra de safra real
 acontece) -- vira um aviso "revisar" no resumo, que a rotina mensal usa no PR.
 
 Uso:
-  python coleta_lspa.py                          # último levantamento publicado
+  python coleta_lspa.py                          # todos os levantamentos que faltam no histórico
   python coleta_lspa.py --levantamento 202512    # um levantamento específico
   python coleta_lspa.py --resumo-em resumo.md    # grava o resumo (para o PR)
 Saída: exit 0 = gravou ou nada mudou; exit 1 = erro de rede/validação (nada gravado).
@@ -67,8 +67,10 @@ def _numero(v: str) -> float | None:
         return None
 
 
-def parse_resposta(linhas: list[dict], baixado_em: str | None = None) -> dict[str, pd.DataFrame]:
-    """Resposta da API apisidra (1ª linha = cabeçalho) -> {cultura: DataFrame de 1 linha}."""
+def parse_resposta(linhas: list[dict], baixado_em: str | None = None,
+                   avisos: list[str] | None = None) -> dict[str, pd.DataFrame]:
+    """Resposta da API apisidra (1ª linha = cabeçalho) -> {cultura: DataFrame de 1 linha}.
+    Situações que não impedem a gravação mas merecem olho humano vão para `avisos`."""
     baixado_em = baixado_em or date.today().isoformat()
     brutos: dict[str, dict[str, float | None]] = {}
     levantamento = None
@@ -91,10 +93,16 @@ def parse_resposta(linhas: list[dict], baixado_em: str | None = None) -> dict[st
         v = dict(v)
         if cultura == "milho":
             segunda = brutos.get("milho_2a", {})
-            if all(segunda.get(c) is not None for c in ("area_plantada_ha", "area_colhida_ha", "producao_t")):
-                for c in ("area_plantada_ha", "area_colhida_ha", "producao_t"):
+            campos = ("area_plantada_ha", "area_colhida_ha", "producao_t")
+            preenchidos = [c for c in campos if segunda.get(c) is not None]
+            if len(preenchidos) == len(campos):
+                for c in campos:
                     v[c] += segunda[c]
                 v["rendimento_kg_ha"] = v["producao_t"] * 1000 / v["area_colhida_ha"]
+            elif preenchidos and avisos is not None:
+                # só parte preenchida: não dá para somar com segurança
+                avisos.append(f"milho {levantamento // 100}: 2ª safra só com {', '.join(preenchidos)} "
+                              f"no levantamento {levantamento} (não somada) — revisar")
         saida[cultura] = pd.DataFrame([{"levantamento": levantamento, "ano": levantamento // 100,
                                         **{c: float(v[c]) for c in VALORES}, "baixado_em": baixado_em}],
                                       columns=COLUNAS)
@@ -162,6 +170,69 @@ def resumo(historico: pd.DataFrame, novo: pd.DataFrame, cultura: str) -> str:
             f"(produção {mt(a['producao_t'])} → {mt(r['producao_t'])} Mt)")
 
 
+def levantamentos_pendentes(periodos: list[int], ultimo_no_historico: int | None) -> list[int]:
+    """Levantamentos publicados que ainda não estão no histórico, em ordem. Sem
+    histórico, só o mais recente (não reconstrói a série desde 2006). Se o IBGE
+    soltar dois num mês só (atraso), os dois entram."""
+    if ultimo_no_historico is None:
+        return [max(periodos)] if periodos else []
+    return sorted(p for p in periodos if p > ultimo_no_historico)
+
+
+def caminho_lspa(cultura: str, dir_saida: Path | None = None) -> Path:
+    return (Path(dir_saida) / f"{cultura}_rs_lspa.csv") if dir_saida else Path(get_cultura(cultura).path_lspa)
+
+
+def _texto_resumo(blocos: list[tuple[int, list[str]]], avisos: list[str]) -> str:
+    linhas = []
+    for lev, itens in blocos:
+        linhas += [f"## LSPA (IBGE) — levantamento {lev % 100:02d}/{lev // 100}", "", *[f"- {i}" for i in itens], ""]
+    if avisos:
+        linhas += [f"- ⚠️ {a}" for a in avisos] + [""]
+    linhas.append("Fonte: IBGE, SIDRA tabela 6588 (RS). Estimativa provisória até a PAM.")
+    return "\n".join(linhas)
+
+
+def coletar(buscar=None, levantamentos: list[int] | None = None,
+            dir_saida: Path | None = None) -> tuple[str, bool]:
+    """Busca, valida e mescla os levantamentos (padrão: todos os que faltam no
+    histórico) e grava os CSVs -- só se TODOS passarem; senão levanta exceção
+    e nada é gravado. `buscar(url) -> json` é a fonte (padrão: a API do IBGE).
+    Retorna (resumo em texto, se algum arquivo mudou)."""
+    buscar = buscar or _get_json
+    historicos = {}
+    for cultura in CULTURAS:
+        caminho = caminho_lspa(cultura, dir_saida)
+        historicos[cultura] = pd.read_csv(caminho) if caminho.exists() else pd.DataFrame(columns=COLUNAS)
+    originais = {c: h.copy() for c, h in historicos.items()}
+
+    if levantamentos is None:
+        ultimo = max((int(h["levantamento"].max()) for h in historicos.values() if not h.empty), default=None)
+        levantamentos = levantamentos_pendentes([int(p["id"]) for p in buscar(URL_PERIODOS)], ultimo)
+
+    blocos, avisos = [], []
+    for lev in levantamentos:
+        novos = parse_resposta(buscar(URL_VALORES.format(levantamento=lev)), avisos=avisos)
+        itens = []
+        for cultura in CULTURAS:
+            avisos += validar(novos[cultura], historicos[cultura], cultura)
+            itens.append(resumo(historicos[cultura], novos[cultura], cultura))
+            historicos[cultura] = mesclar(historicos[cultura], novos[cultura])
+        blocos.append((lev, itens))
+
+    mudou = {c: not historicos[c].equals(originais[c].reset_index(drop=True)) for c in CULTURAS}
+    for cultura in CULTURAS:
+        if mudou[cultura]:
+            caminho = caminho_lspa(cultura, dir_saida)
+            caminho.parent.mkdir(parents=True, exist_ok=True)
+            historicos[cultura].to_csv(caminho, index=False)
+
+    if not any(mudou.values()):
+        quais = ", ".join(f"{l % 100:02d}/{l // 100}" for l in levantamentos) or "nenhum levantamento novo"
+        return f"LSPA ({quais}): sem mudança em relação ao que já está no repositório.", False
+    return _texto_resumo(blocos, avisos), True
+
+
 def _get_json(url: str):
     for tentativa in range(1, TENTATIVAS + 1):
         try:
@@ -174,45 +245,17 @@ def _get_json(url: str):
             time.sleep(5 * tentativa)
 
 
-def ultimo_levantamento() -> int:
-    return max(int(p["id"]) for p in _get_json(URL_PERIODOS))
-
-
 def main() -> int:
     ap = argparse.ArgumentParser(description="Coleta do LSPA (IBGE): estimativa estadual da safra mais recente")
-    ap.add_argument("--levantamento", type=int, default=None, help="AAAAMM (padrão: o último publicado)")
+    ap.add_argument("--levantamento", type=int, default=None,
+                    help="AAAAMM (padrão: todos os publicados que faltam no histórico)")
     ap.add_argument("--resumo-em", type=Path, default=None, help="Arquivo para o resumo (corpo do PR)")
     args = ap.parse_args()
-
     try:
-        lev = args.levantamento or ultimo_levantamento()
-        novos = parse_resposta(_get_json(URL_VALORES.format(levantamento=lev)))
-        historicos, linhas_resumo, avisos, mudou = {}, [], [], {}
-        for cultura in CULTURAS:
-            caminho = Path(get_cultura(cultura).path_lspa)
-            hist = pd.read_csv(caminho) if caminho.exists() else pd.DataFrame(columns=COLUNAS)
-            avisos += validar(novos[cultura], hist, cultura)
-            mesclado = mesclar(hist, novos[cultura])
-            mudou[cultura] = not mesclado.equals(hist.reset_index(drop=True)) if not hist.empty else True
-            historicos[cultura] = (caminho, mesclado)
-            linhas_resumo.append(resumo(hist, novos[cultura], cultura))
-    except Exception as e:  # rede, formato ou validação: não grava nada
+        texto, _ = coletar(levantamentos=[args.levantamento] if args.levantamento else None)
+    except Exception as e:  # rede, formato ou validação: nada foi gravado
         print(f"ERRO: {e}", file=sys.stderr)
         return 1
-
-    for cultura, (caminho, df) in historicos.items():
-        if mudou[cultura]:
-            caminho.parent.mkdir(parents=True, exist_ok=True)
-            df.to_csv(caminho, index=False)
-
-    mes = f"{lev % 100:02d}/{lev // 100}"
-    if not any(mudou.values()):
-        texto = f"LSPA {mes}: sem mudança em relação ao que já está no repositório."
-    else:
-        texto = "\n".join([f"## LSPA (IBGE) — levantamento {mes}", "",
-                           *[f"- {l}" for l in linhas_resumo],
-                           *([""] + [f"- ⚠️ {a}" for a in avisos] if avisos else []),
-                           "", "Fonte: IBGE, SIDRA tabela 6588 (RS). Estimativa provisória até a PAM."])
     print(texto)
     if args.resumo_em:
         args.resumo_em.write_text(texto + "\n")
