@@ -57,3 +57,20 @@ test("sem previsão (lista vazia) não quebra: linha nula e card com aviso", () 
   const { html } = cardsPrevisao(META, vazio, HOJE);
   assert.match(html, /Sem previsão para a safra em curso/);
 });
+
+// --- pendências menores ---
+import { normalizarProvisorio, provisoriosNoEixo } from "../src/lib/provisorio.js";
+
+test("provisório malformado vira lista vazia, sem quebrar", () => {
+  assert.deepEqual(normalizarProvisorio({}), { anos: [] });
+  assert.deepEqual(normalizarProvisorio(null), { anos: [] });
+  assert.deepEqual(normalizarProvisorio({ anos: "x" }), { anos: [] });
+  const ok = { anos: [{ ano: 2026, rendimento_kg_ha: 2734 }] };
+  assert.deepEqual(normalizarProvisorio(ok), ok);
+});
+
+test("série provisória só entra no gráfico se algum ano dela está no eixo", () => {
+  const prov = [{ ano: 2026 }, { ano: 2027 }];
+  assert.deepEqual(provisoriosNoEixo(prov, [2024, 2025, 2026]).map((p) => p.ano), [2026]);
+  assert.deepEqual(provisoriosNoEixo(prov, [2024, 2025]), []);
+});

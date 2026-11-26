@@ -1,9 +1,8 @@
 import { echarts, iniciar, aoMudarTema, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
-import { anoSafra, rotuloSafra, fmtInt, fmtNum, fmtProb, textoFaixa } from "../formato.js";
+import { anoSafra, rotuloSafra, fmtInt, fmtNum, fmtProb, textoFaixa, anosPrevisaoFuturos } from "../formato.js";
 import { fmtData } from "../previsaoAtual.js";
-import { anosPrevisaoFuturos } from "../formato.js";
-import { buscarProvisorio, rotuloProvisorio } from "../provisorio.js";
+import { buscarProvisorio, rotuloProvisorio, provisoriosNoEixo } from "../provisorio.js";
 
 /** Rendimento histórico + previsão P10/P50/P90 dos próximos anos, num só
  *  gráfico -- o P50 e a faixa "nascem" exatamente no último ano observado,
@@ -11,7 +10,7 @@ import { buscarProvisorio, rotuloProvisorio } from "../provisorio.js";
 export async function montarPrevisao(elId, cultura) {
   const el = document.getElementById(elId);
   try {
-    const [estadual, previsaoBruta, provisorio] = await Promise.all([
+    const [estadual, previsaoBruta, provisorioBruto] = await Promise.all([
       buscarJSON(`/data/estadual/${cultura}.json`),
       buscarJSON(`/data/previsoes/${cultura}.json`),
       buscarProvisorio(cultura),
@@ -21,6 +20,8 @@ export async function montarPrevisao(elId, cultura) {
     const previsao = { ...previsaoBruta, estadual: anosPrevisaoFuturos(previsaoBruta.estadual, ultimoAnoHist) };
     const ultimoRendHist = estadual.find((d) => d.ano === ultimoAnoHist).rendimento_kg_ha;
     const anos = [...estadual.map((d) => d.ano), ...previsao.estadual.map((d) => d.ano)];
+    // só os provisórios com ponto visível -- senão a legenda teria a série sem ponto
+    const provisorio = { anos: provisoriosNoEixo(provisorioBruto.anos, anos) };
 
     const acha = (lista, ano) => lista.find((d) => d.ano === ano);
     const historico = anos.map((a) => (a <= ultimoAnoHist ? acha(estadual, a)?.rendimento_kg_ha ?? null : null));

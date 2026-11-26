@@ -11,13 +11,27 @@ export function mesAno(levantamento) {
   return `${MESES[Number(m) - 1]}/${a}`;
 }
 
-/** { anos: [...] } -- lista vazia se o arquivo não existir (contrato < 1.4.0). */
+/** Garante o formato { anos: [...] } -- JSON ausente, vazio ou malformado
+ *  vira lista vazia em vez de quebrar quem lê `.anos`. */
+export function normalizarProvisorio(json) {
+  return { anos: Array.isArray(json?.anos) ? json.anos : [] };
+}
+
+/** { anos: [...] } -- lista vazia se o arquivo não existir (contrato < 1.4.0)
+ *  ou vier malformado. */
 export async function buscarProvisorio(cultura) {
   try {
-    return await buscarJSON(`/data/provisorio/${cultura}.json`);
+    return normalizarProvisorio(await buscarJSON(`/data/provisorio/${cultura}.json`));
   } catch {
     return { anos: [] };
   }
+}
+
+/** Registros provisórios cujo ano aparece no eixo do gráfico -- a série (e a
+ *  entrada na legenda) só existe se houver ao menos um ponto visível. */
+export function provisoriosNoEixo(anosProvisorios, anosEixo) {
+  const eixo = new Set(anosEixo);
+  return anosProvisorios.filter((p) => eixo.has(p.ano));
 }
 
 /** A safra provisória mais recente que já é RESULTADO (levantamento feito com

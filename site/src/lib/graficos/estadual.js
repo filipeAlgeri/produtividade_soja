@@ -1,6 +1,7 @@
 import { echarts, iniciar, aoMudarTema, observarRedimensionamento, coresTema, CORES_CULTURA } from "./base.js";
 import { buscarJSON, mostrarErro } from "../dados.js";
 import { buscarProvisorio, rotuloProvisorio } from "../provisorio.js";
+// (aqui todo provisório posterior à série entra no eixo, então sempre tem ponto)
 
 async function buscarEstadual(cultura) {
   return buscarJSON(`/data/estadual/${cultura}.json`);
