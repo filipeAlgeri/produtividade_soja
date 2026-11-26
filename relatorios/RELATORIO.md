@@ -230,6 +230,28 @@ trigo a faixa quase não estreita mesmo com a safra inteira observada (corte em
 09/11/2026: P50 2.413 kg/ha, faixa 1.682–3.064, contra 2.732 da projeção
 climatológica); a de soja e milho fica para quando a janela crítica começar.
 
+### Retreino com a safra 2024/25 (2026-11-26)
+
+Com o clima do INMET de 2025 e 2026 (até out/2026), o modelo passou a treinar
+até 2024/25 e projeta a partir de 2025/26.
+
+- **Pareamento estação → município congelado.** O INMET ampliou a rede do RS
+  em 2025 (~45 → ~98 estações). Pela regra "estação mais próxima", 250 dos 497
+  municípios trocariam para estações sem histórico e sairiam do treino (soja:
+  445 → 226 municípios). Agora só entram estações com dado até 2024
+  (`ANO_CORTE_ESTACOES`), o que reproduz o pareamento anterior. A rede nova,
+  mais densa, é candidata para quando tiver alguns anos de dado.
+- **Desempenho** (backtest 2018–2025; antes, 2017–2024): erro na produção
+  estadual 9,9 % (antes 10,8 %); a seca de 2024/25, com o clima observado,
+  saiu com erro −0 %. Faixa P10–P90 (2013–2025): 9 de 13. O joelho K=6 segue
+  melhor que a tendência linear (viés +54 × +176 kg/ha).
+- **Previsão de 2025/26 × LSPA (fora da amostra):** 2.597 × 2.734 kg/ha
+  (−5,0 %), dentro da faixa.
+- **As projeções antigas são arquivadas** (`resultados/projecao/<c>/vintages/`)
+  antes de cada retreino: a conferência de cada safra usa a previsão mais
+  recente feita sem ver o resultado — a 2024/25 continua conferida com a
+  previsão do modelo treinado até 2023/24.
+
 ---
 
 ## 4. O que não funcionou
