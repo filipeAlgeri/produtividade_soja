@@ -320,10 +320,15 @@ def mesclar_anos(novo: pd.DataFrame, caminho: Path, col_data: str,
     antigo = pd.read_csv(caminho)
     ano_antigo = antigo[col_data].astype(str).str[:4].astype(int)
     antigo = antigo[(ano_antigo < ano_inicio) | (ano_antigo > ano_fim)]
-    junto = pd.concat([antigo, novo[antigo.columns.intersection(novo.columns)]], ignore_index=True)
+    novo = novo[antigo.columns.intersection(novo.columns)].sort_values(["codigo_estacao", col_data])
+    junto = pd.concat([antigo, novo], ignore_index=True)
     print(f"  --incremental: {len(antigo)} linhas mantidas de {caminho.name}, "
           f"{len(novo)} novas ({ano_inicio}-{ano_fim})")
-    return junto.sort_values(["codigo_estacao", col_data]).reset_index(drop=True)
+    # mesma ordem da coleta completa (ano, estação, data): a série antiga não
+    # muda de lugar e o diff no git mostra só os anos novos. Ordenação estável
+    # só pelo ano -- dentro de cada ano, a ordem já vem certa.
+    ano = junto[col_data].astype(str).str[:4]
+    return junto.iloc[ano.argsort(kind="stable")].reset_index(drop=True)
 
 
 def resumo_estadual_anual(df_mensal: pd.DataFrame) -> pd.DataFrame:

@@ -13,7 +13,10 @@ export function fmtData(iso) {
 
 /** { linha (estadual), ano, nowcast: {corte, fracao_observada, backtest} | null } */
 export function previsaoEstadualAtual(cultura, previsoes, hoje = new Date()) {
-  const linha = escolherLinhaSafraCorrente(cultura, previsoes.estadual, hoje);
+  const linha = escolherLinhaSafraCorrente(cultura, previsoes.estadual ?? [], hoje) ?? null;
+  // sem nenhuma previsão (projeções mais velhas que a PAM, à espera de novo
+  // treino): quem chama trata linha nula em vez de quebrar
+  if (!linha) return { linha: null, ano: null, nowcast: null };
   const nc = previsoes.nowcast;
   const linhaNc = nc?.estadual?.find((d) => d.ano === linha.ano);
   if (linhaNc) return { linha: linhaNc, ano: linha.ano, nowcast: nc };
@@ -23,6 +26,7 @@ export function previsaoEstadualAtual(cultura, previsoes, hoje = new Date()) {
 /** Linhas municipais da safra em curso: { ano, linhas, nowcast } */
 export function previsaoMunicipalAtual(cultura, previsoes, hoje = new Date()) {
   const { ano, nowcast } = previsaoEstadualAtual(cultura, previsoes, hoje);
+  if (ano == null) return { ano: null, nowcast: null, linhas: [] };
   const fonte = nowcast ? nowcast.municipal : previsoes.municipal;
   return { ano, nowcast, linhas: fonte.filter((d) => d.ano === ano) };
 }

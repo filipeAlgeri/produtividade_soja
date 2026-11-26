@@ -158,30 +158,35 @@ export async function montarConferenciaConab(idContainer, cultura) {
   const el = document.getElementById(idContainer);
   try {
     const { backtest } = await buscarJSON(`/data/previsoes/${cultura}.json`);
-    const conf = backtest.conferencia_conab;
-    if (!conf?.por_ano?.length) {
+    // v1.4.0: backtest.conferencia (PAM > LSPA > CONAB); antes, só CONAB
+    const linhas = backtest.conferencia
+      ?? (backtest.conferencia_conab?.por_ano ?? []).map((d) => ({ ...d, fonte: "CONAB", observado_kg_ha: d.equivalente_sidra_kg_ha }));
+    if (!linhas.length) {
       el.remove();
       return;
     }
+    const FONTES = { PAM: "IBGE (oficial)", LSPA: "IBGE (provisória)", CONAB: "CONAB (ajustada)" };
     const kg = (v) => Math.round(v).toLocaleString("pt-BR");
-    const dentro = conf.por_ano.filter((d) => d.dentro_p10_p90).length;
+    const dentro = linhas.filter((d) => d.dentro_p10_p90).length;
     el.innerHTML = `
       <h3>Previsões que já dá para conferir</h3>
       <p class="legenda">
-        Safras que o modelo previu <em>sem ter visto o resultado</em> e que a CONAB já
-        estimou (o dado oficial do IBGE sai cerca de um ano depois). A CONAB mede de
-        forma um pouco diferente; o número abaixo já está ajustado para a escala do
-        IBGE. Resultado: <strong>${dentro} de ${conf.por_ano.length}</strong> dentro da faixa.
+        Safras que o modelo previu <em>sem ter visto o resultado</em>, contra o melhor
+        dado disponível de cada uma: o oficial do IBGE (PAM), a estimativa provisória do
+        IBGE (LSPA) enquanto o oficial não sai, ou a CONAB ajustada à escala do IBGE.
+        Resultado: <strong>${dentro} de ${linhas.length}</strong> dentro da faixa.
       </p>
       <div class="tabela-caixa">
         <table class="tabela-dados">
           <thead><tr>
-            <th>Safra</th><th>Colhido (CONAB, ajustado)</th><th>Previsão mais provável</th>
+            <th>Safra</th><th>Colhido</th><th>Fonte</th><th>Previsto com dados até</th><th>Previsão mais provável</th>
             <th>Faixa (8 em 10 cenários)</th><th>Erro da previsão</th><th>Na faixa?</th>
           </tr></thead>
-          <tbody>${conf.por_ano.map((d) => `<tr>
+          <tbody>${linhas.map((d) => `<tr>
             <td>${anoSafra(cultura, d.ano)}</td>
-            <td>${kg(d.equivalente_sidra_kg_ha)} kg/ha</td>
+            <td>${kg(d.observado_kg_ha)} kg/ha</td>
+            <td>${FONTES[d.fonte] ?? d.fonte}</td>
+            <td>${d.treino != null ? `safra ${anoSafra(cultura, d.treino)}` : "—"}</td>
             <td>${kg(d.p50)} kg/ha</td>
             <td>${kg(d.p10)} – ${kg(d.p90)}</td>
             <td>${d.erro_p50_pct > 0 ? "+" : ""}${fmtNum(d.erro_p50_pct, 1)}%</td>

@@ -24,6 +24,7 @@ DIR_AUX = DIR_DADOS / "aux"          # oni_rs.csv, ipca_anual.csv
 DIR_PAINEL = DIR_DADOS / "painel"    # painel_{cultura}_clima_rs.csv, painel_{cultura}_clima_features.csv
 DIR_EMATER = DIR_DADOS / "emater"    # {cultura}_rs_emater.csv -- estimativa estadual da Emater-RS/Ascar, mantida à mão
 DIR_CONAB = DIR_DADOS / "conab"      # {cultura}/{areaPlantadaUF,producaoUF,produtividadeUF}.xls (baixados à mão) + {cultura}_rs_conab.csv
+DIR_LSPA = DIR_DADOS / "lspa"        # {cultura}_rs_lspa.csv -- estimativa estadual mensal do IBGE (LSPA), coleta_lspa.py
 
 DIR_RESULTADOS = RAIZ / "resultados"
 DIR_EDA = DIR_RESULTADOS / "eda"
@@ -36,6 +37,6 @@ DIR_VALIDACAO = DIR_RESULTADOS / "validacao"
 # dados/ de propósito: não é dado tratado, é só o download bruto reaproveitável.
 DIR_INMET_ZIPS = RAIZ / "inmet_rs" / "zips"
 
-for _dir in (DIR_SIDRA, DIR_CLIMA, DIR_AUX, DIR_PAINEL, DIR_EMATER, DIR_CONAB,
+for _dir in (DIR_SIDRA, DIR_CLIMA, DIR_AUX, DIR_PAINEL, DIR_EMATER, DIR_CONAB, DIR_LSPA,
              DIR_EDA, DIR_MODELO, DIR_PROJECAO, DIR_SINTESE, DIR_VALIDACAO, DIR_INMET_ZIPS):
     _dir.mkdir(parents=True, exist_ok=True)

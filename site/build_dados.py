@@ -39,7 +39,9 @@ from culturas import CULTURAS, RENOMEAR_SIDRA               # noqa: E402
 from caminhos import DIR_AUX, DIR_CLIMA, DIR_SINTESE         # noqa: E402
 
 DIR_SAIDA = Path(__file__).resolve().parent / "public" / "data"
-VERSAO_CONTRATO = "1.3.0"  # 1.1.0: backtest.calibracao; 1.2.0: backtest.conferencia_conab; 1.3.0: nowcast
+VERSAO_CONTRATO = "1.4.0"  # 1.1.0: backtest.calibracao; 1.2.0: backtest.conferencia_conab; 1.3.0: nowcast;
+                           # 1.4.0: provisorio/<c>.json, meta.ano_fim_modelo, backtest.conferencia,
+                           #        previsões só de anos sem dado da PAM
 
 # Malha municipal do RS (mapa coroplético) -- IBGE Malhas Territoriais, a
 # mesma fonte pública do resto do projeto. "qualidade=minima" já simplifica a
@@ -125,6 +127,7 @@ def montar_meta(anos_por_cultura: dict) -> dict:
         "gerado_em": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "culturas": CULTURAS_ORDEM,
         "anos_historico": {"min": int(min(todos_anos)), "max": int(max(todos_anos))},
+        "ano_fim_modelo": ano_fim_modelo(),
         "fontes": [
             "IBGE/SIDRA, tabela 1612 (Produção Agrícola Municipal)",
             "INMET, dados históricos por estação",
@@ -248,6 +251,100 @@ def montar_clima_estadual() -> dict:
 JANELA_RAZAO_CONAB = 10
 
 
+# Mês (do ano da safra, padrão SIDRA) em que a colheita começa no RS. Um
+# levantamento do LSPA feito ANTES disso é previsão do IBGE, não resultado: o
+# de janeiro já estima a safra do ano, inclusive o trigo que nem foi plantado.
+MES_INICIO_COLHEITA = {"soja": 2, "milho": 2, "trigo": 10}
+
+
+def montar_provisorio(lspa: pd.DataFrame, ultimo_ano_pam: int, mes_inicio_colheita: int = 1) -> list[dict]:
+    """Safra(s) que a PAM ainda não tem, pela estimativa mais recente do LSPA
+    (IBGE): um registro por ano > ultimo_ano_pam, do último levantamento desse
+    ano. Some sozinho quando a PAM do ano é publicada. `colheita_iniciada` diz
+    se o levantamento é de quando a colheita já tinha começado -- só esses
+    entram nos números "da safra" e na conferência das previsões."""
+    if lspa.empty:
+        return []
+    recentes = (lspa[lspa["ano"] > ultimo_ano_pam].sort_values("levantamento")
+                .groupby("ano").tail(1).sort_values("ano"))
+    return [{
+        "fonte": "IBGE/LSPA",
+        "levantamento": f"{int(r.levantamento) // 100}-{int(r.levantamento) % 100:02d}",
+        "ano": int(r.ano),
+        "colheita_iniciada": bool((int(r.levantamento) // 100, int(r.levantamento) % 100)
+                                  >= (int(r.ano), mes_inicio_colheita)),
+        **{c: round(float(getattr(r, c)), 1) for c in
+           ("area_plantada_ha", "area_colhida_ha", "producao_t", "rendimento_kg_ha")},
+    } for r in recentes.itertuples()]
+
+
+def filtrar_previsoes(df: pd.DataFrame, ultimo_ano_pam: int) -> pd.DataFrame:
+    """Previsão só para ano sem dado oficial: um ano observado e previsto ao
+    mesmo tempo duplicava o ano no gráfico de previsão (e o quebrava)."""
+    return df[df["ano"] > ultimo_ano_pam].reset_index(drop=True)
+
+
+def montar_conferencia(prev_estadual: pd.DataFrame, pam: pd.Series, lspa_prov: list[dict],
+                       conab: pd.Series | None, razao_conab: float | None,
+                       ultimo_ano_treino: int) -> list[dict]:
+    """Previsões feitas sem ver o resultado (ano > ultimo_ano_treino), contra a
+    melhor fonte de cada ano: PAM (oficial) > LSPA (IBGE, provisória; mesma
+    escala da PAM) > CONAB (levada à escala da PAM pela razão SIDRA/CONAB).
+    Recebe as previsões ANTES de filtrar_previsoes -- é ali que estão os anos
+    que a PAM já cobre. Com a coluna `treino` (projeções de retreinos
+    anteriores, vintages/), cada safra usa a previsão MAIS RECENTE feita sem
+    ter visto o resultado (treino < ano)."""
+    # estimativa feita antes da colheita é previsão do IBGE, não "colhido"
+    prov = {p["ano"]: p["rendimento_kg_ha"] for p in lspa_prov if p.get("colheita_iniciada", True)}
+    prev = prev_estadual.copy()
+    if "treino" not in prev:
+        prev["treino"] = ultimo_ano_treino
+    prev = prev[prev["ano"] > prev["treino"]].sort_values(["ano", "treino"]).groupby("ano").tail(1)
+    linhas = []
+    for _, p in prev.iterrows():
+        ano = int(p["ano"])
+        if ano <= ultimo_ano_treino:
+            continue
+        if ano in pam.index and pd.notna(pam.loc[ano]):
+            fonte, obs = "PAM", float(pam.loc[ano])
+        elif ano in prov:
+            fonte, obs = "LSPA", float(prov[ano])
+        elif conab is not None and razao_conab and ano in conab.index:
+            fonte, obs = "CONAB", float(conab.loc[ano]) * razao_conab
+        else:
+            continue
+        p10, p50, p90 = (float(p[f"rend_ponderado_{q}"]) for q in ("p10", "p50", "p90"))
+        linhas.append({
+            "ano": ano, "fonte": fonte, "observado_kg_ha": round(obs, 1), "treino": int(p["treino"]),
+            "p10": round(p10, 1), "p50": round(p50, 1), "p90": round(p90, 1),
+            "dentro_p10_p90": bool(p10 <= obs <= p90),
+            "erro_p50_pct": round(100 * (p50 - obs) / obs, 1),
+        })
+    return linhas
+
+
+def ano_fim_modelo() -> int:
+    """Último ano de treino das projeções: o ano anterior ao primeiro projetado
+    (menor entre as culturas). Não é o último ano da PAM -- a PAM 2025 entrou
+    sem retreinar o modelo (falta o clima do INMET de 2025)."""
+    return min(int(pd.read_csv(CULTURAS[s].dir_projecao / "projecao_estadual.csv")["ano"].min())
+               for s in CULTURAS_ORDEM) - 1
+
+
+def _conab_e_razao(cultura, estadual: pd.DataFrame) -> tuple[pd.Series | None, float | None]:
+    """Série de rendimento da CONAB e a razão média SIDRA/CONAB (últimos
+    JANELA_RAZAO_CONAB anos com as duas fontes); (None, None) se não houver."""
+    try:
+        conab = pd.read_csv(cultura.path_conab).set_index("ano")["rendimento_kg_ha"].dropna()
+    except (FileNotFoundError, KeyError):
+        return None, None
+    sidra = estadual.set_index("ano")["rendimento_kg_ha"].dropna()
+    comuns = sorted(sidra.index.intersection(conab.index))[-JANELA_RAZAO_CONAB:]
+    if len(comuns) < 5:
+        return conab, None
+    return conab, float((sidra.loc[comuns] / conab.loc[comuns]).mean())
+
+
 def montar_conferencia_conab(cultura, estadual: pd.DataFrame, prev_estadual: pd.DataFrame) -> dict | None:
     """Previsões que JÁ dá para conferir: safras que o modelo projetou sem ter
     visto (ano > último ano do SIDRA) e que a CONAB já estimou. O rendimento da
@@ -324,15 +421,16 @@ def montar_nowcast(cultura) -> dict | None:
     return saida
 
 
-def montar_previsoes(cultura, estadual_sidra: pd.DataFrame | None = None) -> dict:
+def montar_previsoes(cultura, estadual_sidra: pd.DataFrame | None = None,
+                     provisorio: list[dict] | None = None) -> dict:
     dir_proj = cultura.dir_projecao
 
-    estadual = pd.read_csv(dir_proj / "projecao_estadual.csv").round(1)
-    municipal = (
-        pd.read_csv(dir_proj / "projecao_municipio.csv")
-        .rename(columns={"codigo_municipio": "codigo"})
-        .round(1)
-    )
+    # 1 casa para kg/ha, ha e t; a chance de quebra é uma fração (0-1) e
+    # precisa de 3 -- com 1 casa, 0,28 virava 0,3 e o site mostrava 30%
+    casas = lambda df: df.round({c: 3 if c == "prob_quebra_20" else 1 for c in df.columns})
+    estadual = casas(pd.read_csv(dir_proj / "projecao_estadual.csv"))
+    municipal = casas(pd.read_csv(dir_proj / "projecao_municipio.csv")
+                      .rename(columns={"codigo_municipio": "codigo"}))
 
     bt_muni = pd.read_csv(dir_proj / "backtest_municipal.csv")
     rendimento_por_metodo = (
@@ -386,6 +484,23 @@ def montar_previsoes(cultura, estadual_sidra: pd.DataFrame | None = None) -> dic
         conf = montar_conferencia_conab(cultura, estadual_sidra, estadual)
         if conf:
             backtest["conferencia_conab"] = conf
+        conab, razao = _conab_e_razao(cultura, estadual_sidra)
+        pam = estadual_sidra.set_index("ano")["rendimento_kg_ha"]
+        # previsões de retreinos anteriores (vintages/treino_<ano>/) também
+        # entram: a safra 2024/25 só foi prevista "às cegas" pelo modelo
+        # treinado até 2023/24
+        previstas = [estadual.assign(treino=ano_fim_modelo())]
+        for arq in sorted((dir_proj / "vintages").glob("treino_*/projecao_estadual.csv")):
+            previstas.append(pd.read_csv(arq).round(1).assign(treino=int(arq.parent.name.split("_")[1])))
+        previstas = pd.concat(previstas, ignore_index=True)
+        conferencia = montar_conferencia(previstas, pam, provisorio or [], conab, razao,
+                                         int(previstas["treino"].min()))
+        if conferencia:
+            backtest["conferencia"] = conferencia
+        # só depois da conferência: ela precisa das previsões dos anos que a PAM já cobre
+        ultimo_pam = int(estadual_sidra["ano"].max())
+        estadual = filtrar_previsoes(estadual, ultimo_pam)
+        municipal = filtrar_previsoes(municipal, ultimo_pam)
 
     saida = {
         "estadual": registros(estadual),
@@ -393,7 +508,11 @@ def montar_previsoes(cultura, estadual_sidra: pd.DataFrame | None = None) -> dic
         "backtest": backtest,
     }
     nc = montar_nowcast(cultura)
-    if nc:
+    if nc and estadual_sidra is not None:
+        ultimo_pam = int(estadual_sidra["ano"].max())
+        nc["estadual"] = [d for d in nc["estadual"] if d["ano"] > ultimo_pam]
+        nc["municipal"] = [d for d in nc["municipal"] if d["ano"] > ultimo_pam]
+    if nc and nc["estadual"]:
         saida["nowcast"] = nc
     return saida
 
@@ -475,7 +594,12 @@ def main() -> None:
         serie = montar_serie_municipal(cultura, ipca)
         escrever(DIR_SAIDA / "serie" / f"{slug}.json", registros(serie))
 
-        previsoes = montar_previsoes(cultura, estadual)
+        lspa_path = Path(cultura.path_lspa)
+        lspa = pd.read_csv(lspa_path) if lspa_path.exists() else pd.DataFrame(columns=["ano", "levantamento"])
+        provisorio = montar_provisorio(lspa, int(estadual["ano"].max()), MES_INICIO_COLHEITA[slug])
+        escrever(DIR_SAIDA / "provisorio" / f"{slug}.json", {"anos": provisorio})
+
+        previsoes = montar_previsoes(cultura, estadual, provisorio)
         escrever(DIR_SAIDA / "previsoes" / f"{slug}.json", previsoes)
 
     escrever(DIR_SAIDA / "meta.json", montar_meta(anos_por_cultura))
