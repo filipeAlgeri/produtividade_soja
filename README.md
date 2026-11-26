@@ -29,6 +29,9 @@ Cloudflare Pages em [`relatorios/DEPLOY_CLOUDFLARE.md`](relatorios/DEPLOY_CLOUDF
 > funcionou): [`relatorios/RELATORIO.md`](relatorios/RELATORIO.md) · versão visual em
 > <https://claude.ai/code/artifact/02ed367d-3074-41af-a7f1-93608c51f6d3>
 
+> **Pendências e pontos de atenção** (o que está em aberto, o que afeta e onde
+> está o detalhe): [`relatorios/PENDENCIAS.md`](relatorios/PENDENCIAS.md)
+
 ## Pergunta de pesquisa
 
 Quais fatores climáticos explicam a variação de produtividade (kg/ha) de
