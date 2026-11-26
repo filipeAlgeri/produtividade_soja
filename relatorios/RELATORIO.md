@@ -175,6 +175,25 @@ Adotado na soja. **No milho o mesmo teste reprovou o joelho** (ver
 `RELATORIO_milho.md`) e no trigo ele não ajuda — ficam com a tendência linear.
 O site mostra essa conferência em "Previsões que já dá para conferir".
 
+**Atualização (2026-11-26) — conferência com o IBGE.** A PAM 2025 saiu e o
+LSPA (estimativa mensal do IBGE) já cobre 2025/26; a conferência passou a usar
+a melhor fonte de cada ano (PAM > LSPA > CONAB), sem o ajuste de escala da
+CONAB. As previsões continuam as treinadas até 2023/24:
+
+| Safra | Fonte | Colhido | P50 | Faixa P10–P90 | Erro do P50 |
+|---|---|---|---|---|---|
+| Soja 2024/25 | PAM (oficial) | 2.012 | 2.748 | 1.773–3.135 ✓ | +36,6 % |
+| Soja 2025/26 | LSPA (provisória) | 2.734 | 2.742 | 1.791–3.137 ✓ | +0,3 % |
+| Milho 2024/25 | PAM | 7.359 | 7.234 | ✓ | −1,7 % |
+| Milho 2025/26 | LSPA | 7.728 | 7.567 | ✓ | −2,1 % |
+| Trigo 2025 | PAM | 2.948 | 2.708 | ✓ | −8,1 % |
+| Trigo 2026 | LSPA (colheita em curso) | 2.647 | 2.732 | ✓ | +3,2 % |
+
+As seis caem dentro da faixa. A soja 2024/25 (seca) ficou bem abaixo do mais
+provável — a mesma cauda de quebra curta descrita na calibração. Para o trigo
+2026, a previsão atualizada com o clima observado (nowcast) dizia 2.413
+(1.682–3.064): também dentro, 8,8 % abaixo do LSPA.
+
 ### Previsão durante a safra (nowcast, `pipeline/nowcast.py`)
 
 A projeção sorteia o clima da safra inteira. Durante a safra, cada cenário
@@ -210,6 +229,28 @@ trigo a faixa quase não estreita mesmo com a safra inteira observada (corte em
 0,34), não do clima. O site publica a previsão atualizada do trigo 2026 (corte
 09/11/2026: P50 2.413 kg/ha, faixa 1.682–3.064, contra 2.732 da projeção
 climatológica); a de soja e milho fica para quando a janela crítica começar.
+
+### Retreino com a safra 2024/25 (2026-11-26)
+
+Com o clima do INMET de 2025 e 2026 (até out/2026), o modelo passou a treinar
+até 2024/25 e projeta a partir de 2025/26.
+
+- **Pareamento estação → município congelado.** O INMET ampliou a rede do RS
+  em 2025 (~45 → ~98 estações). Pela regra "estação mais próxima", 250 dos 497
+  municípios trocariam para estações sem histórico e sairiam do treino (soja:
+  445 → 226 municípios). Agora só entram estações com dado até 2024
+  (`ANO_CORTE_ESTACOES`), o que reproduz o pareamento anterior. A rede nova,
+  mais densa, é candidata para quando tiver alguns anos de dado.
+- **Desempenho** (backtest 2018–2025; antes, 2017–2024): erro na produção
+  estadual 9,9 % (antes 10,8 %); a seca de 2024/25, com o clima observado,
+  saiu com erro −0 %. Faixa P10–P90 (2013–2025): 9 de 13. O joelho K=6 segue
+  melhor que a tendência linear (viés +54 × +176 kg/ha).
+- **Previsão de 2025/26 × LSPA (fora da amostra):** 2.597 × 2.734 kg/ha
+  (−5,0 %), dentro da faixa.
+- **As projeções antigas são arquivadas** (`resultados/projecao/<c>/vintages/`)
+  antes de cada retreino: a conferência de cada safra usa a previsão mais
+  recente feita sem ver o resultado — a 2024/25 continua conferida com a
+  previsão do modelo treinado até 2023/24.
 
 ---
 

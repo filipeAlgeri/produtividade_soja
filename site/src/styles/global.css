@@ -346,3 +346,13 @@ table.tabela-dados tbody tr.clicavel:focus-visible { outline: 2px solid var(--co
 }
 
 .bloco-curto { margin-top: 0.75rem; }
+
+/* Selo de dado provisório (estimativa do IBGE/LSPA): discreto, legível nos dois temas */
+.selo {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--cor-texto-suave);
+  border-left: 3px solid var(--cor-borda);
+  padding-left: 0.5rem;
+}
+.selo-largo { grid-column: 1 / -1; }

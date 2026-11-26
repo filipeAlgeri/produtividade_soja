@@ -1,0 +1,6 @@
+# Dependências da rotina mensal do LSPA (.github/workflows/atualiza-lspa.yml),
+# com versões fixas -- as mesmas com que pipeline/testes passa (Python 3.12).
+# coleta_lspa.py precisa de pandas + requests; site/build_dados.py, de pandas.
+pandas==3.1.1
+numpy==2.5.5
+requests==2.34.2

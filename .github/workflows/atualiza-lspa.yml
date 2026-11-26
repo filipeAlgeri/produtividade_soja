@@ -1,0 +1,58 @@
+name: Atualiza LSPA (mensal)
+
+# Uma vez por mês busca o LSPA do IBGE (estimativa estadual da safra mais
+# recente, SIDRA 6588), valida (pipeline/coleta_lspa.py), confere que o site
+# ainda builda e ABRE UM PR contra main com o resumo do que mudou. Nunca
+# publica sozinho: o deploy só acontece quando alguém mescla o PR.
+#
+# Pré-requisito (uma vez): Settings -> Actions -> General -> "Allow GitHub
+# Actions to create and approve pull requests". Sem isso o passo do PR falha.
+#
+# PR aberto com o GITHUB_TOKEN não dispara outros workflows (o build-check
+# não roda nele) -- por isso o build é feito aqui, antes de abrir o PR.
+
+on:
+  schedule:
+    - cron: "0 12 20 * *"   # dia 20, 12:00 UTC -- o LSPA sai na 1ª quinzena do mês
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  lspa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      # Em main ainda sem a rotina (release pendente) o arquivo não existe:
+      # não instala nada, e o passo seguinte também não faz nada.
+      - run: |
+          if [ -f pipeline/requirements-lspa.txt ]; then
+            pip install -r pipeline/requirements-lspa.txt
+          fi
+
+      # Toda a lógica (PR já aberto, sem mudança, build, criar/atualizar PR)
+      # fica no script -- dá para testar fora do GitHub (LSPA_DRY_RUN=1).
+      - name: Coleta, valida e abre/atualiza o PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f .github/scripts/atualiza_lspa.sh ]; then
+            bash .github/scripts/atualiza_lspa.sh
+          else
+            echo "main ainda não tem a rotina (release pendente) -- nada a fazer."
+          fi

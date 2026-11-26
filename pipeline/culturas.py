@@ -24,7 +24,7 @@ from pathlib import Path
 
 from caminhos import (
     DIR_SIDRA, DIR_PAINEL, DIR_EDA, DIR_MODELO, DIR_PROJECAO,
-    DIR_EMATER, DIR_CONAB, DIR_VALIDACAO,
+    DIR_EMATER, DIR_CONAB, DIR_LSPA, DIR_VALIDACAO,
 )
 
 
@@ -180,6 +180,12 @@ class Cultura:
         da CONAB precisa estar em "Soja" / "Milho total" / "Trigo" antes do
         download, um de cada vez (os 3 arquivos saem sempre com esse nome)."""
         return DIR_CONAB / self.slug
+
+    @property
+    def path_lspa(self) -> str:
+        """Histórico de levantamentos do LSPA (IBGE) para a cultura, gerado por
+        `coleta_lspa.py` -- estimativa estadual da safra mais recente, até a PAM sair."""
+        return str(DIR_LSPA / f"{self.slug}_rs_lspa.csv")
 
     @property
     def path_conab(self) -> str:

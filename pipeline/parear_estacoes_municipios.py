@@ -42,6 +42,15 @@ PATH_PAREAMENTO = str(DIR_CLIMA / "pareamento_municipio_estacao.csv")  # tabela 
 
 DIST_MAX_KM = 150  # aviso (não filtro) se a estação mais próxima estiver muito longe
 
+# Só estações com dados até este ano entram no pareamento. O modelo compara
+# cada município consigo mesmo ao longo dos anos, então a estação dele tem de
+# ser a mesma na série inteira: em 2025 o INMET ampliou a rede do RS (de ~45
+# para ~98 estações) e, sem este corte, 250 municípios trocavam para estações
+# novas sem nenhum histórico e saíam do treino. Usar a rede nova (mais densa,
+# talvez melhor para secas localizadas) é decisão para quando ela tiver alguns
+# anos de dado -- muda este corte de propósito, não por acaso.
+ANO_CORTE_ESTACOES = 2024
+
 
 # ----------------------------------------------------------------------------
 # A. Municípios do RS com coordenadas
@@ -65,9 +74,13 @@ def carregar_municipios_rs() -> pd.DataFrame:
 def carregar_estacoes(path_clima_mensal: str) -> pd.DataFrame:
     """
     Extrai a lista única de estações (código, nome, lat, lon) a partir do
-    arquivo mensal já coletado pelo coleta_inmet_rs.py.
+    arquivo mensal já coletado pelo coleta_inmet_rs.py -- só as que têm dado
+    até ANO_CORTE_ESTACOES (ver o comentário da constante).
     """
     clima = pd.read_csv(path_clima_mensal)
+    inicio = clima["ano_mes"].astype(str).str[:4].astype(int).groupby(clima["codigo_estacao"]).min()
+    elegiveis = inicio[inicio <= ANO_CORTE_ESTACOES].index
+    clima = clima[clima["codigo_estacao"].isin(elegiveis)]
     estacoes = clima[["codigo_estacao", "nome_estacao", "latitude", "longitude"]].drop_duplicates(
         subset="codigo_estacao"
     )

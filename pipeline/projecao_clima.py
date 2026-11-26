@@ -301,6 +301,25 @@ class ModeloWithin:
 # Cenários de clima e área
 # ---------------------------------------------------------------------------
 
+def arquivar_projecao_anterior(dir_saida: Path, primeiro_ano_novo: int) -> Path | None:
+    """Antes de um retreino sobrescrever a projeção, guarda a anterior em
+    vintages/treino_<último ano de treino>/ -- é ela que permite conferir, quando
+    a safra sair, o que o modelo previu SEM ter visto o resultado. Não arquiva
+    se a projeção existente é do mesmo treino (rodar de novo não é retreino)."""
+    atual = Path(dir_saida) / "projecao_estadual.csv"
+    if not atual.exists():
+        return None
+    treino_antigo = int(pd.read_csv(atual)["ano"].min()) - 1
+    if treino_antigo >= primeiro_ano_novo - 1:
+        return None
+    destino = Path(dir_saida) / "vintages" / f"treino_{treino_antigo}"
+    destino.mkdir(parents=True, exist_ok=True)
+    for nome in ("projecao_estadual.csv", "projecao_municipio.csv"):
+        if (Path(dir_saida) / nome).exists() and not (destino / nome).exists():
+            (destino / nome).write_bytes((Path(dir_saida) / nome).read_bytes())
+    return destino
+
+
 def tabela_clima_por_ano(df: pd.DataFrame, anos_janela, features) -> dict:
     sub = df[df["ano"].isin(anos_janela)]
     return {ano: bloco.set_index("codigo_municipio")[features]
@@ -903,6 +922,9 @@ def main():
         area_proj=area_proj, modo_residuo=modo_residuo,
         rho_area=0.0 if args.residuo_municipio else RHO_AREA,
     )
+    arquivada = arquivar_projecao_anterior(DIR_SAIDA, min(anos_futuros))
+    if arquivada:
+        print(f"Projeção anterior arquivada em {arquivada} (para conferir depois)")
     proj_muni.to_csv(DIR_SAIDA / "projecao_municipio.csv", index=False)
     proj_estado.to_csv(DIR_SAIDA / "projecao_estadual.csv", index=False)
 
