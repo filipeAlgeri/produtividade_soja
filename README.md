@@ -625,3 +625,37 @@ O que sobra exige dado pesado ou pago:
 
 Consolidação: [`relatorios/RELATORIO.md`](relatorios/RELATORIO.md) e a versão visual em
 <https://claude.ai/code/artifact/02ed367d-3074-41af-a7f1-93608c51f6d3>.
+
+## Licença e fontes dos dados
+
+Este repositório reúne três tipos de conteúdo, cada um com sua regra:
+
+| Conteúdo | Onde | Licença |
+|---|---|---|
+| Código-fonte | `pipeline/`, `site/`, `.github/` | [MIT](LICENSE): uso, modificação e redistribuição livres, mantendo o aviso de copyright |
+| Textos, relatórios e figuras próprios | `relatorios/`, `resultados/`, textos do site | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.pt_BR): uso livre, desde que o projeto seja citado |
+| Dados de terceiros | `dados/` | **Não são licenciados por este repositório**: pertencem às fontes abaixo e são redistribuídos aqui só para tornar a análise reproduzível |
+
+Quem reutilizar os dados deve citar a fonte original:
+
+- **IBGE**: Produção Agrícola Municipal (SIDRA, tabela 1612), Levantamento
+  Sistemático da Produção Agrícola (LSPA, tabela 6588), IPCA (tabela 1737) e
+  malha municipal ([API de Malhas Territoriais](https://servicodados.ibge.gov.br/api/docs/malhas)).
+  São dados públicos.
+- **CONAB**: Séries Históricas das Safras e Acompanhamento da Safra Brasileira
+  de Grãos. São dados públicos.
+- **INMET**: dados históricos das estações meteorológicas automáticas. São
+  dados públicos.
+- **NASA POWER**: "These data were obtained from the NASA Langley Research
+  Center (LaRC) POWER Project funded through the NASA Earth Science/Applied
+  Science Program."
+- **NOAA/CPC**: Oceanic Niño Index (ONI).
+- **Emater-RS/Ascar**: boletim "Informativo Conjuntural". Os números foram
+  transcritos manualmente dos boletins e devem ser citados como Emater-RS/Ascar.
+- **[kelvins/municipios-brasileiros](https://github.com/kelvins/municipios-brasileiros)**:
+  coordenadas dos municípios, baixadas pelo pipeline em tempo de execução (não
+  são redistribuídas aqui).
+
+Como citar este projeto: *ALGERI, Filipe Serro. Produtividade Agrícola x Clima no
+Rio Grande do Sul. 2026. Disponível em:
+<https://github.com/filipeAlgeri/produtividade_soja>.*
