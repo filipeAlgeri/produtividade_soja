@@ -14,9 +14,10 @@ export const CULTURAS = ["soja", "milho", "trigo"];
  *  `provisorios` (opcional, na ordem de CULTURAS): provisorio/<c>.json -- se a
  *  safra do card já tem estimativa do IBGE, o card ganha uma linha com ela. */
 export function cardsPrevisao(meta, previsoes, hoje = new Date(), provisorios = []) {
-  // último ano de TREINO do modelo; a PAM (anos_historico) pode estar à frente
-  const ultimoObs = meta?.ano_fim_modelo ?? meta?.anos_historico?.max;
   const html = CULTURAS.map((c, i) => {
+    // último ano de TREINO do modelo desta cultura (o trigo 2025 ficou fora por
+    // falta de clima completo); a PAM (anos_historico) pode estar à frente
+    const ultimoObs = meta?.ano_fim_modelo_cultura?.[c] ?? meta?.ano_fim_modelo ?? meta?.anos_historico?.max;
     const { linha: prev, nowcast } = previsaoEstadualAtual(c, previsoes[i], hoje);
     if (!prev) {
       return `

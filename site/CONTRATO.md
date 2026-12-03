@@ -19,20 +19,25 @@ foi a primeira peça da v2 a entrar.
 
 ```json
 {
-  "versao_contrato": "1.4.0",
-  "gerado_em": "2026-11-26T17:36:58+00:00",
+  "versao_contrato": "1.5.0",
+  "gerado_em": "2026-12-03T12:00:00+00:00",
   "culturas": ["soja", "milho", "trigo"],
   "anos_historico": {"min": 2000, "max": 2025},
   "ano_fim_modelo": 2024,
+  "ano_fim_modelo_cultura": {"soja": 2025, "milho": 2025, "trigo": 2024},
   "fontes": ["IBGE/SIDRA, tabela 1612 ...", "..."]
 }
 ```
 
-`anos_historico` é o período da PAM (dado oficial). `ano_fim_modelo` (v1.4.0)
-é o último ano com que as projeções foram treinadas — pode ficar atrás da PAM
-(a PAM 2025 entrou sem retreinar o modelo, por falta do clima do INMET de
-2025). Textos do tipo "projeção com dados até a safra X" usam
-`ano_fim_modelo`, nunca `anos_historico.max`.
+`anos_historico` é o período da PAM (dado oficial). `ano_fim_modelo_cultura`
+(v1.5.0) é, por cultura, o último ano que o modelo de rendimento viu no
+treino (`resultados/projecao/<c>/treino.json`, gravado por
+`projecao_clima.py`). Pode ficar atrás da PAM: um ano sem clima completo do
+INMET sai do treino (o trigo 2025), embora a projeção parta dele (área e ano
+oficiais). `ano_fim_modelo` (v1.4.0) é o menor entre as culturas, mantido por
+compatibilidade. Textos do tipo "projeção com dados até a safra X" usam
+`ano_fim_modelo_cultura[c]` (ou, na falta, `ano_fim_modelo`), nunca
+`anos_historico.max`.
 
 ## `provisorio/{cultura}.json` (v1.4.0)
 
@@ -124,14 +129,15 @@ diretamente entre culturas sem saber a janela.
 
 ```json
 {
-  "serie_anual": [{"ano": 2012, "precip_total_mm": ..., "temp_media_c": ...}, ...],
+  "serie_anual": [{"ano": 2012, "precip_total_mm": ..., "temp_media_c": ..., "n_estacoes": 21, "parcial": false}, ...,
+                  {"ano": 2026, ..., "parcial": true, "ate": "2026-10-31"}],
   "climatologia_mensal": [{"mes": 1, "precip_mm_p10": ..., "precip_mm_mediana": ..., "precip_mm_p90": ..., "temp_media_c": ...}, ...],
   "ano_inicio_climatologia": 2012
 }
 ```
 
-`serie_anual` e `climatologia_mensal` são **as duas** calculadas em
-`build_dados.py` a partir de `dados/clima/inmet_rs_mensal.csv` — nenhuma usa
+`climatologia_mensal` é calculada a partir de `dados/clima/inmet_rs_mensal.csv`
+e `serie_anual` a partir de `dados/clima/inmet_rs_diario.csv` — nenhuma usa
 `inmet_rs_anual_estadual.csv`. Esse arquivo soma a chuva de todas as estações
 do ano (~400 mm em 2000, com 1 estação ativa, a ~86.000 mm em 2023, com 45) —
 um artefato do crescimento da rede, não clima; foi descartado como fonte.
@@ -140,9 +146,22 @@ para as duas séries), e as duas usam o mesmo corte `ano_inicio_climatologia`:
 a rede do INMET no RS tinha só 1–5 estações ativas até 2005, insuficiente
 para uma "média estadual" comparável aos anos recentes.
 
+`serie_anual` só promedia, em cada ano, as estações com dado em ≥ 90% dos
+dias (`FRACAO_MIN_DIAS_CLIMA`); `n_estacoes` diz quantas entraram. Sem esse
+filtro, dia sem registro somava zero de chuva: em 2025 (falhas de ago–out e
+estações novas que começaram no meio do ano) a média caía de ~1.570 mm para
+~900 mm. Se o diário termina antes de 31/12, o último ano vem com
+`parcial: true` e `ate` (última data com dado): o total de chuva cobre só
+1º/jan–`ate`, não é comparável a um ano cheio, e a temperatura fica sem os
+meses que faltam. O frontend mostra esse ano destacado.
+
 `climatologia_mensal` usa só anos ≥ `ano_inicio_climatologia` (painel de
 estações do INMET mais estável) e promedia primeiro por estação-mês, depois
-entre estações — mesma lógica de `pipeline/eda_clima.py`.
+entre estações — mesma lógica de `pipeline/eda_clima.py`. Pela mesma razão da
+série anual, só entram os meses-estação com chuva válida em ≥ 90% dos dias
+(`pipeline/cobertura_clima.py`, a mesma regra das features do modelo); sem
+esse filtro a climatologia ficava 10–30% abaixo (soma das medianas mensais:
+~1.335 mm contra ~1.570 mm).
 
 ## `previsoes/{cultura}.json`
 
@@ -184,13 +203,16 @@ ano da PAM** (previsão só de ano sem dado oficial; o mesmo vale para o
 `nowcast`).
 
 `conferencia` (opcional, v1.4.0): previsões feitas sem o modelo ter visto o
-resultado (ano > `meta.ano_fim_modelo`), contra a melhor fonte de cada ano —
+resultado (ano posterior ao último ano com dado oficial quando a previsão foi
+feita), contra a melhor fonte de cada ano —
 `[{ano, fonte: "PAM"|"LSPA"|"CONAB", observado_kg_ha, treino, p10, p50, p90,
-dentro_p10_p90, erro_p50_pct}]`. `treino` = último ano com que o modelo que fez
-aquela previsão foi treinado: cada safra usa a previsão mais recente feita sem
-ver o resultado, inclusive de retreinos anteriores
+dentro_p10_p90, erro_p50_pct}]`. Cada safra usa a previsão mais recente feita
+sem ver o resultado, inclusive de retreinos anteriores
 (`resultados/projecao/<c>/vintages/treino_<ano>/`, arquivados por
-`projecao_clima.py` antes de sobrescrever). PAM e LSPA entram sem ajuste (mesmo instituto
+`projecao_clima.py` antes de sobrescrever; `<ano>` é o horizonte da projeção,
+o ano anterior ao primeiro projetado). `treino` = último ano que o modelo que
+fez aquela previsão viu no treino (desde a v1.5.0, lido de `treino.json`;
+pode ser menor que o horizonte, como no trigo 2025). PAM e LSPA entram sem ajuste (mesmo instituto
 e escala); CONAB é levada à escala da PAM pela razão média SIDRA/CONAB. Usa as
 previsões **antes** do filtro acima. Substitui `conferencia_conab`, mantido
 por compatibilidade.

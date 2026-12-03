@@ -41,7 +41,6 @@ Depende de: pandas, numpy, requests
 """
 
 import argparse
-import calendar
 import io
 from pathlib import Path
 
@@ -64,20 +63,18 @@ URL_ONI = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
 PATH_IPCA = str(DIR_AUX / "ipca_anual.csv")   # cache local do deflator IPCA
 URL_IPCA = "https://apisidra.ibge.gov.br/values/t/1737/n1/1/v/2266/p/all"
 
-# Cobertura mínima de dias com dado válido para gerar cada índice diário.
-MIN_DIAS_CRITICO = 45         # na janela crítica
-MIN_DIAS_DECFEV = 60          # na janela ampla (vegetativo + crítico)
-MIN_DIAS_CICLO = 100          # no ciclo úmido
+# Fração mínima de dias com dado válido (chuva) para um mês do INMET entrar nas
+# features mensais e para cada índice diário ser calculado (dia sem registro
+# somaria zero de chuva). A regra e o filtro de meses ficam em cobertura_clima.py,
+# compartilhado com o build do site.
+from cobertura_clima import (  # noqa: E402,F401  (reexportados: parear/testes usam fi.*)
+    FRACAO_MIN_DIAS, cobertura_mensal, filtrar_meses_completos, ultimo_dia as _ultimo_dia,
+)
 
 
 # ---------------------------------------------------------------------------
 # Helpers de janela: (mes, deslocamento) -> anos/meses/intervalos concretos
 # ---------------------------------------------------------------------------
-
-def _ultimo_dia(ano: int, mes: int) -> int:
-    """Último dia do mês. Fevereiro é fixado em 28 (a série do INMET raramente
-    tem 29/02 e o pipeline original sempre ignorou esse dia)."""
-    return 28 if mes == 2 else calendar.monthrange(ano, mes)[1]
 
 
 def intervalo_diario(janela, Y: int) -> pd.DatetimeIndex:
@@ -172,7 +169,9 @@ def preco_real(painel: pd.DataFrame, ipca: pd.DataFrame, nome_coluna: str) -> pd
 # Clima mensal -> features por janela fenológica
 # ---------------------------------------------------------------------------
 
-def carregar_clima_mensal(path: str) -> pd.DataFrame:
+def carregar_clima_mensal(path: str, path_diario: str | None = PATH_CLIMA_DIARIO) -> pd.DataFrame:
+    """Clima mensal do INMET por estação. Se o diário existir, descarta os meses
+    incompletos (ver filtrar_meses_completos)."""
     clima = pd.read_csv(path)
     col_precip = next(c for c in clima.columns if "PRECIPITA" in c.upper())
     col_tmean = next(c for c in clima.columns if "mean" in c.lower())
@@ -185,7 +184,13 @@ def carregar_clima_mensal(path: str) -> pd.DataFrame:
     })
     clima["ano"] = clima["ano_mes"].astype(str).str[:4].astype(int)
     clima["mes"] = clima["ano_mes"].astype(str).str[5:7].astype(int)
-    return clima[["codigo_estacao", "ano", "mes", "precip", "tmean", "tmin", "tmax"]]
+    clima = clima[["codigo_estacao", "ano", "mes", "precip", "tmean", "tmin", "tmax"]]
+    if path_diario is not None and Path(path_diario).exists():
+        antes = len(clima)
+        clima = filtrar_meses_completos(clima, pd.read_csv(path_diario, usecols=["codigo_estacao", "data", "precip_dia"]))
+        print(f"  -> {antes - len(clima)} de {antes} meses estação descartados "
+              f"(< {FRACAO_MIN_DIAS:.0%} dos dias com chuva válida)")
+    return clima
 
 
 def features_por_estacao_safra(clima: pd.DataFrame, cultura) -> pd.DataFrame:
@@ -210,16 +215,21 @@ def features_por_estacao_safra(clima: pd.DataFrame, cultura) -> pd.DataFrame:
             if not obrigatorios.issubset(meses.keys()):
                 continue
 
+            # Janela com mês faltando vira NaN: a soma parcial pareceria seca
+            # (e a média de temperatura, viesada pela sazonalidade).
             def soma_precip(janela):
-                vals = [meses[k]["precip"] for k in janela if k in meses]
-                return float(np.sum(vals)) if vals else np.nan
+                if not all(k in meses for k in janela):
+                    return np.nan
+                return float(np.sum([meses[k]["precip"] for k in janela]))
 
             def media_temp(col, janela):
-                vals = [meses[k][col] for k in janela if k in meses]
-                return float(np.mean(vals)) if vals else np.nan
+                if not all(k in meses for k in janela):
+                    return np.nan
+                return float(np.mean([meses[k][col] for k in janela]))
 
-            ciclo_precip = [meses[k]["precip"] for k in meses_ciclo if k in meses]
-            ciclo_tmin = [meses[k]["tmin"] for k in meses_ciclo if k in meses]
+            ciclo_completo = all(k in meses for k in meses_ciclo)
+            ciclo_precip = [meses[k]["precip"] for k in meses_ciclo] if ciclo_completo else []
+            ciclo_tmin = [meses[k]["tmin"] for k in meses_ciclo] if ciclo_completo else []
 
             registros.append({
                 "codigo_estacao": est,
@@ -233,8 +243,9 @@ def features_por_estacao_safra(clima: pd.DataFrame, cultura) -> pd.DataFrame:
                 "temp_media_critico_c": media_temp("tmean", janelas["critico"]),
                 "temp_max_critico_c": media_temp("tmax", janelas["critico"]),
                 "temp_media_ciclo_c": media_temp("tmean", meses_ciclo),
-                "meses_secos_ciclo": int(np.sum(np.array(ciclo_precip) < cultura.limiar_mes_seco_mm)),
-                "meses_geada_ciclo": int(np.sum(np.array(ciclo_tmin) < 0)) if ciclo_tmin else 0,
+                "meses_secos_ciclo": int(np.sum(np.array(ciclo_precip) < cultura.limiar_mes_seco_mm))
+                if ciclo_completo else np.nan,
+                "meses_geada_ciclo": int(np.sum(np.array(ciclo_tmin) < 0)) if ciclo_completo else np.nan,
             })
 
     feat = pd.DataFrame(registros)
@@ -257,6 +268,11 @@ def _maior_sequencia(bools) -> int:
         atual = atual + 1 if v else 0
         maior = max(maior, atual)
     return maior
+
+
+def _completa(serie: pd.Series) -> bool:
+    """Janela diária (já reindexada no calendário) com dado em >= FRACAO_MIN_DIAS dos dias."""
+    return len(serie) > 0 and serie.notna().sum() >= FRACAO_MIN_DIAS * len(serie)
 
 
 def features_diarias_por_estacao_safra(diario: pd.DataFrame, cultura) -> pd.DataFrame:
@@ -299,12 +315,13 @@ def features_diarias_por_estacao_safra(diario: pd.DataFrame, cultura) -> pd.Data
         bloco = bloco[~bloco.index.duplicated()]
         for Y in anos_safra:
             cal_crit = bloco.reindex(intervalo_diario(jd["critico"], Y))
-            if cal_crit["precip_dia"].notna().sum() < MIN_DIAS_CRITICO:
+            if not _completa(cal_crit["precip_dia"]):
                 continue
             decfev = bloco.reindex(intervalo_diario(jd["decfev"], Y))
             ciclo_nd = bloco.reindex(intervalo_diario(jd["ciclo"], Y))
             colheita = bloco.reindex(intervalo_diario(jd["colheita"], Y))
-            cobertura_dj = decfev["precip_dia"].notna().sum()
+            decfev_ok = _completa(decfev["precip_dia"])
+            colheita_ok = _completa(colheita["precip_dia"])
 
             reg = {
                 "codigo_estacao": est,
@@ -313,19 +330,18 @@ def features_diarias_por_estacao_safra(diario: pd.DataFrame, cultura) -> pd.Data
                 "dias_calor_critico_d": int(cal_crit["calor"].fillna(False).sum()),
                 "veranico_max_critico_d": _maior_sequencia(cal_crit["seco"].fillna(False)),
                 "dias_secos_decfev_d": int(decfev["seco"].fillna(False).sum())
-                if cobertura_dj >= MIN_DIAS_DECFEV else np.nan,
+                if decfev_ok else np.nan,
                 "dias_calor_decfev_d": int(decfev["calor"].fillna(False).sum())
-                if cobertura_dj >= MIN_DIAS_DECFEV else np.nan,
+                if decfev_ok else np.nan,
                 "precip_ciclo_nd_mm": float(ciclo_nd["precip_dia"].sum())
-                if ciclo_nd["precip_dia"].notna().sum() >= MIN_DIAS_CICLO else np.nan,
+                if _completa(ciclo_nd["precip_dia"]) else np.nan,
                 "chuva_max_1d_colheita_d": float(colheita["precip_dia"].max())
-                if colheita["precip_dia"].notna().any() else np.nan,
-                "dias_chuva_forte_colheita_d": int(
-                    (colheita["precip_dia"] > lim_forte).sum()
-                ),
+                if colheita_ok else np.nan,
+                "dias_chuva_forte_colheita_d": int((colheita["precip_dia"] > lim_forte).sum())
+                if colheita_ok else np.nan,
             }
             if inverno:
-                tmin_ok = cal_crit["tmin_dia"].notna().sum() >= MIN_DIAS_CRITICO
+                tmin_ok = _completa(cal_crit["tmin_dia"])
                 reg["dias_geada_critico_d"] = (
                     int(cal_crit["geada"].fillna(False).sum()) if tmin_ok else np.nan
                 )
@@ -335,6 +351,8 @@ def features_diarias_por_estacao_safra(diario: pd.DataFrame, cultura) -> pd.Data
             registros.append(reg)
 
     feat = pd.DataFrame(registros)
+    if feat.empty:
+        return pd.DataFrame(columns=["codigo_estacao", "ano", "precip_ciclo_nd_mm", "precip_ciclo_anom_mm"])
     media_est = feat.groupby("codigo_estacao")["precip_ciclo_nd_mm"].transform("mean")
     feat["precip_ciclo_anom_mm"] = feat["precip_ciclo_nd_mm"] - media_est
     return feat

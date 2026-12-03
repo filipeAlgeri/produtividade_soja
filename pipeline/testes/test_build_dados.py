@@ -58,8 +58,21 @@ def test_conferencia_cai_para_conab():
 
 
 def test_ano_fim_modelo():
-    # projeções retreinadas com o clima do INMET 2025 (safra 2024/25): projetam a partir de 2026
-    assert bd.ano_fim_modelo() == 2025
+    # retreino com o clima do INMET 2025: soja e milho treinam até 2025; o trigo
+    # 2025 saiu do treino (sem clima completo), mas as três projetam a partir de 2026
+    assert {c: bd.ano_fim_modelo(c) for c in bd.CULTURAS_ORDEM} == {"soja": 2025, "milho": 2025, "trigo": 2024}
+    assert bd.ano_fim_modelo() == 2024
+    assert {bd.horizonte_projecao(bd.CULTURAS[c].dir_projecao) for c in bd.CULTURAS_ORDEM} == {2025}
+
+
+def test_conferencia_mostra_treino_real_do_modelo():
+    # trigo: projeção com horizonte 2025 (chave) e modelo treinado até 2024 (exibido)
+    prev = pd.concat([_proj([2025, 2026], [2748, 2742]).assign(treino=2024, treino_modelo=2024),
+                      _proj([2026, 2027], [2813, 2842]).assign(treino=2025, treino_modelo=2024)])
+    prov = [{"ano": 2026, "rendimento_kg_ha": 2900.0, "colheita_iniciada": True}]
+    conf = bd.montar_conferencia(prev, pd.Series({2025: 2012.0}), prov, None, None, ultimo_ano_treino=2024)
+    # 2026: vence a projeção mais recente (horizonte 2025), exibida com treino 2024
+    assert [(c["ano"], c["p50"], c["treino"]) for c in conf] == [(2025, 2748.0, 2024), (2026, 2813.0, 2024)]
 
 
 # --- revisão final: estimativa de janeiro (antes da colheita) não é "resultado"
@@ -106,3 +119,53 @@ def test_prob_quebra_nao_perde_precisao():
     saida = bd.montar_previsoes(c, estadual, [])
     for linha in saida["estadual"]:
         assert linha["prob_quebra_20"] == pytest.approx(csv.loc[linha["ano"]], abs=0.001)
+
+
+# --- clima: série anual só com estações-ano completas; ano corrente parcial ---
+
+def _diario(estacao, inicio, fim, chuva=1.0, temp=20.0, sem_dado=()):
+    datas = pd.date_range(inicio, fim, freq="D")
+    df = pd.DataFrame({"data": datas, "codigo_estacao": estacao, "precip_dia": chuva, "tmean_dia": temp})
+    falta = df["data"].isin(pd.to_datetime(list(sem_dado)))
+    df.loc[falta, ["precip_dia", "tmean_dia"]] = float("nan")
+    return df
+
+
+def test_serie_anual_clima_descarta_estacao_com_falhas():
+    buracos = pd.date_range("2025-08-01", "2025-10-31")  # ~25% do ano sem dado
+    diario = pd.concat([
+        _diario("A", "2025-01-01", "2025-12-31", chuva=4.0),
+        _diario("B", "2025-01-01", "2025-12-31", chuva=4.0, sem_dado=buracos),
+        _diario("C", "2025-06-01", "2025-12-31", chuva=4.0),  # estação nova, começou no meio do ano
+    ])
+    serie = bd.serie_anual_clima(diario)
+    assert len(serie) == 1
+    linha = serie[0]
+    assert linha["ano"] == 2025 and linha["n_estacoes"] == 1 and linha["parcial"] is False
+    assert linha["precip_total_mm"] == 365 * 4.0
+
+
+def test_serie_anual_clima_aceita_poucas_falhas():
+    poucas = pd.date_range("2024-03-01", "2024-03-20")  # 20 dias, < 10%
+    diario = _diario("A", "2024-01-01", "2024-12-31", chuva=1.0, sem_dado=poucas)
+    serie = bd.serie_anual_clima(diario)
+    assert serie[0]["n_estacoes"] == 1
+
+
+def test_serie_anual_clima_marca_ultimo_ano_incompleto_como_parcial():
+    diario = pd.concat([
+        _diario("A", "2025-01-01", "2026-10-31", chuva=1.0),
+        _diario("B", "2025-01-01", "2026-10-31", chuva=3.0),
+    ])
+    serie = bd.serie_anual_clima(diario)
+    por_ano = {s["ano"]: s for s in serie}
+    assert por_ano[2025]["parcial"] is False and "ate" not in por_ano[2025]
+    p = por_ano[2026]
+    # estações completas ATÉ a última data com dado não são descartadas
+    assert p["parcial"] is True and p["n_estacoes"] == 2 and p["ate"] == "2026-10-31"
+    assert p["precip_total_mm"] == (304 * 1.0 + 304 * 3.0) / 2
+
+
+def test_serie_anual_clima_ano_sem_estacao_completa_some():
+    diario = _diario("A", "2025-01-01", "2025-12-31", sem_dado=pd.date_range("2025-01-01", "2025-06-30"))
+    assert bd.serie_anual_clima(diario) == []

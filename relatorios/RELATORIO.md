@@ -252,6 +252,47 @@ até 2024/25 e projeta a partir de 2025/26.
   recente feita sem ver o resultado — a 2024/25 continua conferida com a
   previsão do modelo treinado até 2023/24.
 
+### Dias sem registro no INMET (2026-12-02)
+
+A chuva mensal do INMET é a soma das horas com registro: hora ou dia sem
+dado contava como **zero**. Até 2024 o efeito era pequeno, mas o INMET tem
+falhas grandes em ago–out e dez/2025 e em jan–jul/2026. Na janela crítica
+do trigo 2025 (set–out), as estações com falha registravam 79 mm (mediana),
+contra 345 mm nas completas, o que parecia uma seca na floração.
+
+- **Regra nova** (`features_intrasafra.py`, `FRACAO_MIN_DIAS = 0,9`): um mês
+  só entra nas variáveis se tiver chuva válida em ≥ 90 % dos dias. Janela com
+  mês faltando fica vazia, em vez de virar uma soma parcial. Os índices
+  diários exigem os mesmos 90 % (antes, 45 de ~60 dias na janela crítica). O
+  total anual do painel da etapa 3 só sai com os 12 meses completos. Com a
+  regra, saem ~19 % dos meses-estação, também em anos antigos (2014–2022:
+  10–26 % ao ano).
+- **Ano sem cobertura sai do modelo** (`projecao_clima.py`,
+  `FRACAO_MIN_PRODUCAO_ANO = 0,25`): sai o ano em que os municípios com clima
+  completo somam < 25 % da produção. Só o **trigo 2025** cai (0 %: nenhum
+  município com a janela crítica e a colheita completas). O corte é baixo de
+  propósito: 2021 e 2022 ficam com 40–50 % da produção, mas centenas de
+  municípios, e 50 % tirava a seca de 2022 do milho. A projeção continua
+  partindo do último ano com dado oficial (2025 → projeta 2026), e a área
+  projetada parte da última área oficial, mesmo de um ano fora do modelo.
+- **Efeito** (antes → depois):
+
+  | | Soja | Milho | Trigo |
+  |---|---|---|---|
+  | Erro na produção estadual (backtest) | 9,9 → 10,5 % | 22,3 → 19,1 % | 10,3 → 10,4 % (2018–2024) |
+  | CRPS da produção | 19,5 → 18,3 % | 21,6 → 21,6 % | 32,3 → 33,5 % |
+  | Nowcast, CRPS (soja/milho corte 28/02; trigo 23/11) | 8,4 → 7,9 % | 17,3 → 17,7 % | 19,8 → 19,8 % |
+  | Projeção 2026, P50 (kg/ha) | 2.597 → 2.616 | 7.611 → 7.686 | 2.687 → 2.813 |
+  | Prob. de quebra ≥ 20 % em 2026 | 25 → 22 % | 20 → 14 % | 13 → 7 % |
+
+  No trigo, a probabilidade de quebra caiu porque a falsa seca de 2025 deixou
+  de ser um dos climas sorteados. O nowcast do trigo 2026 não muda: ele usa
+  só a NASA POWER.
+- **O site** (`site/build_dados.py`) aplica a mesma regra à série anual de
+  clima: só estações-ano com ≥ 90 % dos dias. Antes, 2025 aparecia com
+  ~900 mm; agora são ~1.570 mm (19 estações). O ano corrente aparece como
+  parcial.
+
 ---
 
 ## 4. O que não funcionou

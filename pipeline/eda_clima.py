@@ -30,8 +30,10 @@ import pandas as pd
 
 from culturas import RENOMEAR_SIDRA, adicionar_argumento_cultura, get_cultura
 from caminhos import DIR_CLIMA, DIR_EDA
+from cobertura_clima import FRACAO_MIN_DIAS, filtrar_meses_completos
 
 PATH_CLIMA_MENSAL = str(DIR_CLIMA / "inmet_rs_mensal.csv")  # saída do coleta_inmet_rs.py (compartilhado)
+PATH_CLIMA_DIARIO = str(DIR_CLIMA / "inmet_rs_diario.csv")  # cobertura de dias de cada mês
 
 # Período com painel de estações relativamente estável. Antes disso a série do
 # INMET tem pouquíssimas estações ativas (ver contagem por ano), o que enviesa
@@ -262,7 +264,7 @@ def _detectar_colunas_clima_mensal(clima: pd.DataFrame):
     return col_precip[0], col_temp[0]
 
 
-def climatologia_mensal(path_clima_mensal: str):
+def climatologia_mensal(path_clima_mensal: str, path_clima_diario: str = PATH_CLIMA_DIARIO):
     """
     Perfil sazonal médio do clima do RS: precipitação e temperatura médias por
     mês do ano, a partir dos dados mensais brutos do INMET (estação/mês).
@@ -274,7 +276,9 @@ def climatologia_mensal(path_clima_mensal: str):
       1. restringe a partir de ANO_INICIO_CLIMATOLOGIA (painel mais estável);
       2. calcula a climatologia por estação-mês e só então promedia entre
          estações (assim estações que reportam mais não dominam a média);
-      3. mostra a faixa entre estações (percentis 10-90) além da média.
+      3. mostra a faixa entre estações (percentis 10-90) além da média;
+      4. descarta os meses-estação com < FRACAO_MIN_DIAS dos dias com chuva
+         válida no diário (cobertura_clima.py).
     """
     print("\n" + "=" * 70)
     print("7. CLIMATOLOGIA MENSAL (perfil sazonal do clima do RS)")
@@ -294,6 +298,14 @@ def climatologia_mensal(path_clima_mensal: str):
     clima["ano"] = clima["ano_mes"].astype(str).str[:4].astype(int)
     clima["mes"] = clima["ano_mes"].astype(str).str[5:7].astype(int)
     clima = clima[clima["ano"] >= ANO_INICIO_CLIMATOLOGIA]
+    # mês com falhas sai (dia sem registro somaria zero de chuva; sem o filtro
+    # a climatologia ficava 10-30% abaixo) -- ver cobertura_clima.py
+    if Path(path_clima_diario).exists():
+        antes = len(clima)
+        diario = pd.read_csv(path_clima_diario, usecols=["codigo_estacao", "data", "precip_dia"])
+        clima = filtrar_meses_completos(clima, diario)
+        print(f"  -> {antes - len(clima)} de {antes} meses-estação descartados "
+              f"(< {FRACAO_MIN_DIAS:.0%} dos dias com chuva válida)")
 
     if clima.empty:
         print("Sem dados mensais no período escolhido -- pulei a climatologia.")

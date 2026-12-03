@@ -22,6 +22,7 @@ Resultado final: painel_soja_clima_rs.csv, pronto para regressão/painel.
 
 import argparse
 import io
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -29,6 +30,7 @@ import requests
 
 from culturas import adicionar_argumento_cultura, get_cultura
 from caminhos import DIR_CLIMA
+from cobertura_clima import filtrar_meses_completos
 
 # ----------------------------------------------------------------------------
 # Configuração
@@ -39,6 +41,7 @@ CODIGO_UF_RS = 43
 
 PATH_CLIMA_MENSAL = str(DIR_CLIMA / "inmet_rs_mensal.csv")  # saída do coleta_inmet_rs.py (compartilhado)
 PATH_PAREAMENTO = str(DIR_CLIMA / "pareamento_municipio_estacao.csv")  # tabela geográfica, compartilhada
+PATH_CLIMA_DIARIO = str(DIR_CLIMA / "inmet_rs_diario.csv")  # cobertura de dias de cada mês
 
 DIST_MAX_KM = 150  # aviso (não filtro) se a estação mais próxima estiver muito longe
 
@@ -137,10 +140,19 @@ def parear_municipios_estacoes(mun_rs: pd.DataFrame, estacoes: pd.DataFrame) -> 
 # D. Agregação anual do clima + junção final com a base de soja
 # ----------------------------------------------------------------------------
 
-def agregar_clima_anual(path_clima_mensal: str) -> pd.DataFrame:
-    """Agrega o clima mensal por estação para totais/médias ANUAIS por estação."""
+def agregar_clima_anual(path_clima_mensal: str, path_diario: str | None = PATH_CLIMA_DIARIO) -> pd.DataFrame:
+    """Agrega o clima mensal por estação para totais/médias ANUAIS por estação.
+
+    Se o diário existir, os meses com menos de FRACAO_MIN_DIAS dos dias com
+    chuva válida saem, e o total de chuva do ano só é calculado com os 12 meses
+    (senão fica NaN: hora/dia sem registro somaria zero)."""
     clima = pd.read_csv(path_clima_mensal)
     clima["ano"] = clima["ano_mes"].astype(str).str[:4].astype(int)
+    clima["mes"] = clima["ano_mes"].astype(str).str[5:7].astype(int)
+    if path_diario is not None and Path(path_diario).exists():
+        diario = pd.read_csv(path_diario, usecols=["codigo_estacao", "data", "precip_dia"])
+        clima = filtrar_meses_completos(clima, diario)
+    n_meses = clima.groupby(["codigo_estacao", "ano"])["mes"].nunique()
 
     col_precip = [c for c in clima.columns if "PRECIPITA" in c.upper()]
     col_temp_mean = [c for c in clima.columns if "mean" in c.lower()]
@@ -157,6 +169,8 @@ def agregar_clima_anual(path_clima_mensal: str) -> pd.DataFrame:
 
     anual = clima.groupby(["codigo_estacao", "ano"]).agg(agregados).reset_index()
     anual.columns = ["codigo_estacao", "ano", "precip_total_mm", "temp_media_c", "meses_com_geada"]
+    incompleto = anual.set_index(["codigo_estacao", "ano"]).index.map(n_meses) < 12
+    anual.loc[incompleto, ["precip_total_mm", "meses_com_geada"]] = np.nan
     return anual
 
 

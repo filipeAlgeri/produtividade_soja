@@ -44,6 +44,7 @@ Depende de: pandas, numpy, matplotlib
 """
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -79,6 +80,16 @@ SEED = 42
 # estreita demais (cobertura P10–P90 de 25–67 %); 0,75 teve o menor CRPS de
 # produção nas três culturas (0,5 ficou próximo).
 RHO_AREA = 0.75
+
+# Um ano só entra no modelo (treino, backtests e clima sorteado) se os
+# municípios com todas as variáveis de clima somarem pelo menos esta fração da
+# produção do estado. Abaixo disso, o "estado" do ano seria meia dúzia de
+# municípios: o trigo 2025 (falhas do INMET em set-dez/2025) ficou com 1
+# município, e o backtest daquele ano media o erro só nele. O corte é baixo de
+# propósito: com o filtro de dias completos, anos como 2021 e 2022 (seca) ficam
+# com 40-50% da produção -- centenas de municípios, amostra válida para o
+# modelo de efeitos fixos; 50% tirava a seca de 2022 do milho.
+FRACAO_MIN_PRODUCAO_ANO = 0.25
 
 # Tendência com "joelho": os últimos K anos do treino ganham uma inclinação
 # própria (termo max(0, ano - nó)), e a projeção segue a inclinação recente.
@@ -121,13 +132,40 @@ def escolher_painel_e_features(cultura, painel_arg: str | None):
     )
 
 
+def _painel_com_dado_oficial(path: str, ano_inicio: int) -> pd.DataFrame:
+    bruto = pd.read_csv(path).rename(columns=RENOMEAR_SIDRA)
+    bruto = bruto[bruto["ano"] >= ano_inicio]
+    return bruto.dropna(subset=["rendimento_kg_ha", "area_colhida_ha"]).copy()
+
+
+def carregar_area_oficial(path: str, ano_inicio: int) -> pd.DataFrame:
+    """Área colhida de todas as linhas com dado oficial, sem exigir clima -- a
+    projeção de área não usa clima e deve partir da última área conhecida."""
+    return _painel_com_dado_oficial(path, ano_inicio)[["codigo_municipio", "ano", "area_colhida_ha"]]
+
+
 def carregar_painel(path: str, features: list, ano_inicio: int) -> pd.DataFrame:
-    df = pd.read_csv(path).rename(columns=RENOMEAR_SIDRA)
-    df = derivar_features(df)
-    obrigatorias = ["rendimento_kg_ha", "area_colhida_ha"] + features
-    df = df.dropna(subset=obrigatorias)
-    df = df[df["ano"] >= ano_inicio].copy()
+    """Painel do modelo: linhas com rendimento, área e todas as `features`, a
+    partir de `ano_inicio`, sem os anos de cobertura insuficiente (ver
+    FRACAO_MIN_PRODUCAO_ANO).
+
+    df.attrs guarda o que o filtro de clima esconde e a projeção precisa:
+      "ultimo_ano_dado": último ano com produção oficial (com ou sem clima);
+      "anos_descartados": {ano: fração da produção coberta}."""
+    com_dado = _painel_com_dado_oficial(path, ano_inicio)
+    df = derivar_features(com_dado).dropna(subset=features).copy()
+
+    cobertura = (df.groupby("ano")["quantidade_produzida_t"].sum()
+                 / com_dado.groupby("ano")["quantidade_produzida_t"].sum()).fillna(0.0)
+    descartados = cobertura[cobertura < FRACAO_MIN_PRODUCAO_ANO]
+    if len(descartados):
+        print("Anos fora do modelo (municípios com clima completo < "
+              f"{FRACAO_MIN_PRODUCAO_ANO:.0%} da produção): "
+              + ", ".join(f"{a} ({c:.0%})" for a, c in descartados.items()))
+    df = df[~df["ano"].isin(descartados.index)]
     df = df.sort_values(["codigo_municipio", "ano"]).reset_index(drop=True)
+    df.attrs["ultimo_ano_dado"] = int(com_dado["ano"].max())
+    df.attrs["anos_descartados"] = {int(a): float(c) for a, c in descartados.items()}
     return df
 
 
@@ -314,10 +352,25 @@ def arquivar_projecao_anterior(dir_saida: Path, primeiro_ano_novo: int) -> Path 
         return None
     destino = Path(dir_saida) / "vintages" / f"treino_{treino_antigo}"
     destino.mkdir(parents=True, exist_ok=True)
-    for nome in ("projecao_estadual.csv", "projecao_municipio.csv"):
+    for nome in ("projecao_estadual.csv", "projecao_municipio.csv", "treino.json"):
         if (Path(dir_saida) / nome).exists() and not (destino / nome).exists():
             (destino / nome).write_bytes((Path(dir_saida) / nome).read_bytes())
     return destino
+
+
+def escrever_info_treino(dir_saida: Path, df: pd.DataFrame) -> dict:
+    """Grava treino.json ao lado da projeção. O nome das pastas de vintages/ (e
+    o "primeiro ano projetado - 1") é o HORIZONTE da projeção -- o último ano
+    com dado oficial --, que pode estar à frente do último ano que o modelo de
+    rendimento viu: um ano sem clima completo sai do treino (ver
+    FRACAO_MIN_PRODUCAO_ANO; o trigo 2025). O site lê ultimo_ano_treino daqui."""
+    info = {
+        "ultimo_ano_treino": int(df["ano"].max()),
+        "ultimo_ano_dado": int(df.attrs.get("ultimo_ano_dado", df["ano"].max())),
+        "anos_fora_do_modelo": {str(a): round(c, 4) for a, c in df.attrs.get("anos_descartados", {}).items()},
+    }
+    (Path(dir_saida) / "treino.json").write_text(json.dumps(info, indent=2, ensure_ascii=False) + "\n")
+    return info
 
 
 def tabela_clima_por_ano(df: pd.DataFrame, anos_janela, features) -> dict:
@@ -855,7 +908,10 @@ def main():
     caminho, rotulo_feat, features = escolher_painel_e_features(cultura, args.painel)
     df = carregar_painel(caminho, features, cultura.ano_inicio_modelo)
 
-    ano_max = int(df["ano"].max())
+    # Último ano com produção oficial, mesmo que tenha saído do modelo por
+    # falta de clima: projeta-se a partir do ano seguinte a ele, não de um ano
+    # que já tem dado da PAM.
+    ano_max = df.attrs.get("ultimo_ano_dado", int(df["ano"].max()))
     ano_ref = int(df["ano"].median())
     anos_futuros = args.anos or [ano_max + 1, ano_max + 2, ano_max + 3]
 
@@ -915,7 +971,11 @@ def main():
         print(f"\n  Área Nerlov: elast. curto prazo {mn.elast_curto:+.2f}, "
               f"longo prazo {mn.elast_longo:+.2f}, velocidade de ajuste {mn.velocidade:.2f}")
     else:
-        area_proj = projetar_area(df, anos_futuros, fixa=args.area_fixa)
+        # área não depende do clima: ancora na última área oficial de cada
+        # município do modelo, mesmo de um ano que saiu do modelo
+        area_hist = carregar_area_oficial(caminho, cultura.ano_inicio_modelo)
+        area_hist = area_hist[area_hist["codigo_municipio"].isin(df["codigo_municipio"].unique())]
+        area_proj = projetar_area(area_hist, anos_futuros, fixa=args.area_fixa)
 
     proj_muni, proj_estado, municipios = projetar(
         df, modelo, anos_futuros, n_sim=args.n_sim, features=features,
@@ -927,6 +987,7 @@ def main():
         print(f"Projeção anterior arquivada em {arquivada} (para conferir depois)")
     proj_muni.to_csv(DIR_SAIDA / "projecao_municipio.csv", index=False)
     proj_estado.to_csv(DIR_SAIDA / "projecao_estadual.csv", index=False)
+    escrever_info_treino(DIR_SAIDA, df)
 
     print("\n" + "-" * 70)
     print(f"PROJEÇÃO ESTADUAL ({len(municipios)} municípios cobertos)")

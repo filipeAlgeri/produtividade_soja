@@ -516,6 +516,9 @@ cd pipeline
 python coleta_clima_nasa_power.py --inicio 2026-06-01          # atualiza o diário (mescla no CSV)
 for c in soja milho trigo; do python features_intrasafra.py --cultura $c --fonte nasa_power; done
 python nowcast.py --cultura soja --backtest   # valida NO MESMO dia do calendário (padrão: dia do último dado)
+# após um retreino, refazer os backtests publicados com o MESMO corte de antes
+# (soja/milho: --corte-backtest 02-28; trigo: o padrão) -- veja a coluna "corte"
+# de resultados/projecao/<c>/nowcast_backtest.csv
 python nowcast.py --cultura soja              # safra em curso -> nowcast_estadual.csv / nowcast_municipio.csv
 cd ../site && python build_dados.py           # o site passa a mostrar a previsão "atualizada"
 ```

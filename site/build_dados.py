@@ -37,11 +37,13 @@ sys.path.insert(0, str(RAIZ / "pipeline"))
 
 from culturas import CULTURAS, RENOMEAR_SIDRA               # noqa: E402
 from caminhos import DIR_AUX, DIR_CLIMA, DIR_SINTESE         # noqa: E402
+from cobertura_clima import FRACAO_MIN_DIAS, filtrar_meses_completos  # noqa: E402
 
 DIR_SAIDA = Path(__file__).resolve().parent / "public" / "data"
-VERSAO_CONTRATO = "1.4.0"  # 1.1.0: backtest.calibracao; 1.2.0: backtest.conferencia_conab; 1.3.0: nowcast;
+VERSAO_CONTRATO = "1.5.0"  # 1.1.0: backtest.calibracao; 1.2.0: backtest.conferencia_conab; 1.3.0: nowcast;
                            # 1.4.0: provisorio/<c>.json, meta.ano_fim_modelo, backtest.conferencia,
-                           #        previsões só de anos sem dado da PAM
+                           #        previsões só de anos sem dado da PAM;
+                           # 1.5.0: meta.ano_fim_modelo_cultura, conferencia.treino = treino real do modelo
 
 # Malha municipal do RS (mapa coroplético) -- IBGE Malhas Territoriais, a
 # mesma fonte pública do resto do projeto. "qualidade=minima" já simplifica a
@@ -128,6 +130,7 @@ def montar_meta(anos_por_cultura: dict) -> dict:
         "culturas": CULTURAS_ORDEM,
         "anos_historico": {"min": int(min(todos_anos)), "max": int(max(todos_anos))},
         "ano_fim_modelo": ano_fim_modelo(),
+        "ano_fim_modelo_cultura": {s: ano_fim_modelo(s) for s in CULTURAS_ORDEM},
         "fontes": [
             "IBGE/SIDRA, tabela 1612 (Produção Agrícola Municipal)",
             "INMET, dados históricos por estação",
@@ -207,6 +210,61 @@ def montar_serie_municipal(cultura, ipca: pd.Series) -> pd.DataFrame:
     return df.round(1)
 
 
+# Fração mínima de dias com dado válido para uma estação entrar na média
+# estadual de um ano. Dia sem dado somaria zero de chuva: em 2025 as falhas de
+# ago-out e as estações novas (B8xx, que começaram no meio do ano) derrubavam a
+# média de ~1.570 mm para ~900 mm.
+FRACAO_MIN_DIAS_CLIMA = FRACAO_MIN_DIAS  # 0,9 -- a mesma regra do pipeline (cobertura_clima.py)
+
+
+def serie_anual_clima(diario: pd.DataFrame) -> list:
+    """Precipitação total e temperatura média do estado, por ano.
+
+    Recebe o diário por estação (colunas data, codigo_estacao, precip_dia,
+    tmean_dia; dia com poucas horas válidas já vem NaN da coleta). Para cada
+    variável, só entram as estações com dado em >= FRACAO_MIN_DIAS_CLIMA dos
+    dias do ano; o estado é a média entre elas. Se a última data do arquivo não
+    for 31/12, o último ano é "parcial": os dias de referência vão de 1/1 até
+    essa data, e o total de chuva cobre só esse trecho (não é comparável a um
+    ano cheio -- o frontend o marca como tal)."""
+    df = diario.copy()
+    df["data"] = pd.to_datetime(df["data"])
+    df["ano"] = df["data"].dt.year
+    ultima = df["data"].max()
+    ano_parcial = ultima.year if (ultima.month, ultima.day) != (12, 31) else None
+
+    def dias_no_periodo(ano):
+        fim = ultima if ano == ano_parcial else pd.Timestamp(ano, 12, 31)
+        return (fim - pd.Timestamp(ano, 1, 1)).days + 1
+
+    por_estacao = df.groupby(["ano", "codigo_estacao"]).agg(
+        precip=("precip_dia", "sum"), n_precip=("precip_dia", "count"),
+        temp=("tmean_dia", "mean"), n_temp=("tmean_dia", "count"),
+    ).reset_index()
+    minimo = por_estacao["ano"].map(dias_no_periodo) * FRACAO_MIN_DIAS_CLIMA
+    ok_precip = por_estacao[por_estacao["n_precip"] >= minimo]
+    ok_temp = por_estacao[por_estacao["n_temp"] >= minimo]
+
+    precip = ok_precip.groupby("ano").agg(precip_total_mm=("precip", "mean"),
+                                          n_estacoes=("codigo_estacao", "size"))
+    temp = ok_temp.groupby("ano")["temp"].mean().rename("temp_media_c")
+    anual = precip.join(temp, how="left").reset_index()
+
+    saida = []
+    for linha in anual.itertuples(index=False):
+        reg = {
+            "ano": int(linha.ano),
+            "precip_total_mm": round(float(linha.precip_total_mm), 1),
+            "temp_media_c": None if pd.isna(linha.temp_media_c) else round(float(linha.temp_media_c), 1),
+            "n_estacoes": int(linha.n_estacoes),
+            "parcial": bool(linha.ano == ano_parcial),
+        }
+        if reg["parcial"]:
+            reg["ate"] = ultima.strftime("%Y-%m-%d")
+        saida.append(reg)
+    return saida
+
+
 def montar_clima_estadual() -> dict:
     ANO_INICIO_CLIMATOLOGIA = 2012
 
@@ -218,12 +276,22 @@ def montar_clima_estadual() -> dict:
     mensal["mes"] = mensal["ano_mes"].str[5:7].astype(int)
     mensal = mensal[mensal["ano"] >= ANO_INICIO_CLIMATOLOGIA]
 
+    diario = pd.read_csv(DIR_CLIMA / "inmet_rs_diario.csv",
+                         usecols=["data", "codigo_estacao", "precip_dia", "tmean_dia"])
+    diario = diario[diario["data"].str[:4].astype(int) >= ANO_INICIO_CLIMATOLOGIA]
+
+    # Mês-estação com falhas sai da climatologia: a soma horária do mensal conta
+    # hora sem registro como zero (sem o filtro, a climatologia ficava 10-30%
+    # abaixo e contradizia a série anual). Mesma regra do pipeline.
+    mensal = filtrar_meses_completos(mensal, diario)
+
     # NÃO usar inmet_rs_anual_estadual.csv aqui: aquele arquivo SOMA a chuva de
     # todas as estações do ano (cresce de ~400mm em 2000, com 1 estação, a
     # ~86.000mm em 2023, com 45 -- é um artefato do número de estações, não
-    # clima). Em vez disso, promediamos por estação-mês -> estação-ano ->
-    # estado, igual à climatologia mensal logo abaixo, e com o mesmo corte de
-    # ano (painel de estações mais estável a partir daqui).
+    # clima). A climatologia promedia por estação-mês -> estado; a série anual
+    # (serie_anual_clima, a partir do diário) promedia estação-ano -> estado só
+    # com estações de ano completo. As duas usam o mesmo corte de ano (painel
+    # de estações mais estável a partir daqui).
     por_estacao_mes = mensal.groupby(["codigo_estacao", "mes"])[["precip_mm", "temp_media_c"]].mean()
     climatologia = por_estacao_mes.groupby("mes").agg(
         precip_mm_p10=("precip_mm", lambda s: s.quantile(0.10)),
@@ -232,15 +300,8 @@ def montar_clima_estadual() -> dict:
         temp_media_c=("temp_media_c", "mean"),
     ).round(1).reset_index()
 
-    por_estacao_ano = mensal.groupby(["codigo_estacao", "ano"]).agg(
-        precip_total_mm=("precip_mm", "sum"), temp_media_c=("temp_media_c", "mean"),
-    )
-    anual = por_estacao_ano.groupby("ano").agg(
-        precip_total_mm=("precip_total_mm", "mean"), temp_media_c=("temp_media_c", "mean"),
-    ).round(1).reset_index()
-
     return {
-        "serie_anual": registros(anual),
+        "serie_anual": serie_anual_clima(diario),
         "climatologia_mensal": registros(climatologia),
         "ano_inicio_climatologia": ANO_INICIO_CLIMATOLOGIA,
     }
@@ -315,7 +376,8 @@ def montar_conferencia(prev_estadual: pd.DataFrame, pam: pd.Series, lspa_prov: l
             continue
         p10, p50, p90 = (float(p[f"rend_ponderado_{q}"]) for q in ("p10", "p50", "p90"))
         linhas.append({
-            "ano": ano, "fonte": fonte, "observado_kg_ha": round(obs, 1), "treino": int(p["treino"]),
+            "ano": ano, "fonte": fonte, "observado_kg_ha": round(obs, 1),
+            "treino": int(p["treino_modelo"] if pd.notna(p.get("treino_modelo")) else p["treino"]),
             "p10": round(p10, 1), "p50": round(p50, 1), "p90": round(p90, 1),
             "dentro_p10_p90": bool(p10 <= obs <= p90),
             "erro_p50_pct": round(100 * (p50 - obs) / obs, 1),
@@ -323,12 +385,30 @@ def montar_conferencia(prev_estadual: pd.DataFrame, pam: pd.Series, lspa_prov: l
     return linhas
 
 
-def ano_fim_modelo() -> int:
-    """Último ano de treino das projeções: o ano anterior ao primeiro projetado
-    (menor entre as culturas). Não é o último ano da PAM -- a PAM 2025 entrou
-    sem retreinar o modelo (falta o clima do INMET de 2025)."""
-    return min(int(pd.read_csv(CULTURAS[s].dir_projecao / "projecao_estadual.csv")["ano"].min())
-               for s in CULTURAS_ORDEM) - 1
+def horizonte_projecao(dir_proj: Path) -> int:
+    """Ano anterior ao primeiro projetado = último ano com dado oficial quando a
+    projeção foi feita. É a chave dos retreinos (vintages/treino_<ano>/) e o
+    critério de "previsão feita sem ver o resultado"."""
+    return int(pd.read_csv(dir_proj / "projecao_estadual.csv")["ano"].min()) - 1
+
+
+def _treino_real(dir_proj: Path) -> int:
+    """Último ano que o modelo de rendimento viu (treino.json, gravado por
+    projecao_clima.py); sem o arquivo, o horizonte da projeção."""
+    arq = dir_proj / "treino.json"
+    if arq.exists():
+        return int(json.loads(arq.read_text())["ultimo_ano_treino"])
+    return horizonte_projecao(dir_proj)
+
+
+def ano_fim_modelo(slug: str | None = None) -> int:
+    """Último ano de treino do modelo de rendimento de uma cultura (ou o menor
+    entre as culturas). Pode ficar atrás do horizonte da projeção: o trigo 2025
+    saiu do treino por falta de clima completo do INMET, mas a projeção parte
+    de 2025 (área e ano oficiais) -- projeta 2026 com o modelo treinado até 2024."""
+    if slug is not None:
+        return _treino_real(CULTURAS[slug].dir_projecao)
+    return min(_treino_real(CULTURAS[s].dir_projecao) for s in CULTURAS_ORDEM)
 
 
 def _conab_e_razao(cultura, estadual: pd.DataFrame) -> tuple[pd.Series | None, float | None]:
@@ -489,9 +569,12 @@ def montar_previsoes(cultura, estadual_sidra: pd.DataFrame | None = None,
         # previsões de retreinos anteriores (vintages/treino_<ano>/) também
         # entram: a safra 2024/25 só foi prevista "às cegas" pelo modelo
         # treinado até 2023/24
-        previstas = [estadual.assign(treino=ano_fim_modelo())]
+        # treino = horizonte (chave e critério de "sem ver o resultado");
+        # treino_modelo = último ano que o modelo de rendimento viu (exibido)
+        previstas = [estadual.assign(treino=horizonte_projecao(dir_proj), treino_modelo=_treino_real(dir_proj))]
         for arq in sorted((dir_proj / "vintages").glob("treino_*/projecao_estadual.csv")):
-            previstas.append(pd.read_csv(arq).round(1).assign(treino=int(arq.parent.name.split("_")[1])))
+            previstas.append(pd.read_csv(arq).round(1).assign(
+                treino=int(arq.parent.name.split("_")[1]), treino_modelo=_treino_real(arq.parent)))
         previstas = pd.concat(previstas, ignore_index=True)
         conferencia = montar_conferencia(previstas, pam, provisorio or [], conab, razao,
                                          int(previstas["treino"].min()))
