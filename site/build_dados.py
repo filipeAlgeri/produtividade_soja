@@ -207,6 +207,61 @@ def montar_serie_municipal(cultura, ipca: pd.Series) -> pd.DataFrame:
     return df.round(1)
 
 
+# Fração mínima de dias com dado válido para uma estação entrar na média
+# estadual de um ano. Dia sem dado somaria zero de chuva: em 2025 as falhas de
+# ago-out e as estações novas (B8xx, que começaram no meio do ano) derrubavam a
+# média de ~1.570 mm para ~900 mm.
+FRACAO_MIN_DIAS_CLIMA = 0.9
+
+
+def serie_anual_clima(diario: pd.DataFrame) -> list:
+    """Precipitação total e temperatura média do estado, por ano.
+
+    Recebe o diário por estação (colunas data, codigo_estacao, precip_dia,
+    tmean_dia; dia com poucas horas válidas já vem NaN da coleta). Para cada
+    variável, só entram as estações com dado em >= FRACAO_MIN_DIAS_CLIMA dos
+    dias do ano; o estado é a média entre elas. Se a última data do arquivo não
+    for 31/12, o último ano é "parcial": os dias de referência vão de 1/1 até
+    essa data, e o total de chuva cobre só esse trecho (não é comparável a um
+    ano cheio -- o frontend o marca como tal)."""
+    df = diario.copy()
+    df["data"] = pd.to_datetime(df["data"])
+    df["ano"] = df["data"].dt.year
+    ultima = df["data"].max()
+    ano_parcial = ultima.year if (ultima.month, ultima.day) != (12, 31) else None
+
+    def dias_no_periodo(ano):
+        fim = ultima if ano == ano_parcial else pd.Timestamp(ano, 12, 31)
+        return (fim - pd.Timestamp(ano, 1, 1)).days + 1
+
+    por_estacao = df.groupby(["ano", "codigo_estacao"]).agg(
+        precip=("precip_dia", "sum"), n_precip=("precip_dia", "count"),
+        temp=("tmean_dia", "mean"), n_temp=("tmean_dia", "count"),
+    ).reset_index()
+    minimo = por_estacao["ano"].map(dias_no_periodo) * FRACAO_MIN_DIAS_CLIMA
+    ok_precip = por_estacao[por_estacao["n_precip"] >= minimo]
+    ok_temp = por_estacao[por_estacao["n_temp"] >= minimo]
+
+    precip = ok_precip.groupby("ano").agg(precip_total_mm=("precip", "mean"),
+                                          n_estacoes=("codigo_estacao", "size"))
+    temp = ok_temp.groupby("ano")["temp"].mean().rename("temp_media_c")
+    anual = precip.join(temp, how="left").reset_index()
+
+    saida = []
+    for linha in anual.itertuples(index=False):
+        reg = {
+            "ano": int(linha.ano),
+            "precip_total_mm": round(float(linha.precip_total_mm), 1),
+            "temp_media_c": None if pd.isna(linha.temp_media_c) else round(float(linha.temp_media_c), 1),
+            "n_estacoes": int(linha.n_estacoes),
+            "parcial": bool(linha.ano == ano_parcial),
+        }
+        if reg["parcial"]:
+            reg["ate"] = ultima.strftime("%Y-%m-%d")
+        saida.append(reg)
+    return saida
+
+
 def montar_clima_estadual() -> dict:
     ANO_INICIO_CLIMATOLOGIA = 2012
 
@@ -221,9 +276,10 @@ def montar_clima_estadual() -> dict:
     # NÃO usar inmet_rs_anual_estadual.csv aqui: aquele arquivo SOMA a chuva de
     # todas as estações do ano (cresce de ~400mm em 2000, com 1 estação, a
     # ~86.000mm em 2023, com 45 -- é um artefato do número de estações, não
-    # clima). Em vez disso, promediamos por estação-mês -> estação-ano ->
-    # estado, igual à climatologia mensal logo abaixo, e com o mesmo corte de
-    # ano (painel de estações mais estável a partir daqui).
+    # clima). A climatologia promedia por estação-mês -> estado; a série anual
+    # (serie_anual_clima, a partir do diário) promedia estação-ano -> estado só
+    # com estações de ano completo. As duas usam o mesmo corte de ano (painel
+    # de estações mais estável a partir daqui).
     por_estacao_mes = mensal.groupby(["codigo_estacao", "mes"])[["precip_mm", "temp_media_c"]].mean()
     climatologia = por_estacao_mes.groupby("mes").agg(
         precip_mm_p10=("precip_mm", lambda s: s.quantile(0.10)),
@@ -232,15 +288,12 @@ def montar_clima_estadual() -> dict:
         temp_media_c=("temp_media_c", "mean"),
     ).round(1).reset_index()
 
-    por_estacao_ano = mensal.groupby(["codigo_estacao", "ano"]).agg(
-        precip_total_mm=("precip_mm", "sum"), temp_media_c=("temp_media_c", "mean"),
-    )
-    anual = por_estacao_ano.groupby("ano").agg(
-        precip_total_mm=("precip_total_mm", "mean"), temp_media_c=("temp_media_c", "mean"),
-    ).round(1).reset_index()
+    diario = pd.read_csv(DIR_CLIMA / "inmet_rs_diario.csv",
+                         usecols=["data", "codigo_estacao", "precip_dia", "tmean_dia"])
+    diario = diario[diario["data"].str[:4].astype(int) >= ANO_INICIO_CLIMATOLOGIA]
 
     return {
-        "serie_anual": registros(anual),
+        "serie_anual": serie_anual_clima(diario),
         "climatologia_mensal": registros(climatologia),
         "ano_inicio_climatologia": ANO_INICIO_CLIMATOLOGIA,
     }

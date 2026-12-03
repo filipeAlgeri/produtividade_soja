@@ -79,22 +79,39 @@ export async function montarSerieAnualClima(elId, notaElId) {
       const notaEl = document.getElementById(notaElId);
       if (notaEl) notaEl.textContent = `Precipitação total e temperatura média do estado, ${serie[0].ano}–${serie[serie.length - 1].ano}.`;
     }
+    const fmtData = (iso) => iso.split("-").reverse().join("/");
+    const rotuloAno = (d) => (d.parcial ? `${d.ano} (parcial)` : String(d.ano));
+    // Ano parcial: barra esmaecida e listrada, ponto vazado -- o total cobre só
+    // jan até d.ate e não é comparável a um ano cheio.
+    const barra = (d) => (d.parcial
+      ? { value: d.precip_total_mm, itemStyle: { color: "#4c72b0", opacity: 0.45, decal: { symbol: "rect", dashArrayX: [1, 0], dashArrayY: [3, 5], rotation: -Math.PI / 4, color: "rgba(255,255,255,0.35)" } } }
+      : d.precip_total_mm);
+    const ponto = (d) => (d.parcial ? { value: d.temp_media_c, symbol: "emptyCircle", itemStyle: { opacity: 0.6 } } : d.temp_media_c);
+    const fmt = (v, casas) => (v == null ? "sem dado" : v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas }));
     const c = coresTema();
     const inst = iniciar(el);
     aoMudarTema(el, () => montarSerieAnualClima(elId, notaElId));
     inst.setOption({
       textStyle: { color: c.texto, fontFamily: "inherit" },
       grid: { left: 56, right: 56, top: 44, bottom: 30 },
-      tooltip: { trigger: "axis", confine: true },
+      tooltip: {
+        trigger: "axis", confine: true,
+        formatter: (params) => {
+          const d = serie[params[0].dataIndex];
+          const cab = d.parcial ? `<b>${d.ano}</b> — parcial, 1º/jan a ${fmtData(d.ate)}` : `<b>${d.ano}</b>`;
+          return `${cab}<br>Precipitação total: ${fmt(d.precip_total_mm, 0)} mm<br>Temperatura média: ${fmt(d.temp_media_c, 1)} °C` +
+            `<br><span style="opacity:.75">Média de ${d.n_estacoes} estações com o ano completo</span>`;
+        },
+      },
       legend: { data: ["Precipitação total (mm)", "Temperatura média (°C)"], textStyle: { color: c.textoSuave }, top: 0 },
-      xAxis: { type: "category", data: serie.map((d) => d.ano), axisLine: { lineStyle: { color: c.borda } } },
+      xAxis: { type: "category", data: serie.map(rotuloAno), axisLine: { lineStyle: { color: c.borda } } },
       yAxis: [
         { type: "value", name: "mm", splitLine: { lineStyle: { color: c.borda } } },
         { type: "value", name: "°C", splitLine: { show: false } },
       ],
       series: [
-        { name: "Precipitação total (mm)", type: "bar", yAxisIndex: 0, data: serie.map((d) => d.precip_total_mm), itemStyle: { color: "#4c72b0" } },
-        { name: "Temperatura média (°C)", type: "line", yAxisIndex: 1, smooth: true, data: serie.map((d) => d.temp_media_c), lineStyle: { color: "#c0522d", width: 2.5 }, itemStyle: { color: "#c0522d" } },
+        { name: "Precipitação total (mm)", type: "bar", yAxisIndex: 0, data: serie.map(barra), itemStyle: { color: "#4c72b0" } },
+        { name: "Temperatura média (°C)", type: "line", yAxisIndex: 1, smooth: true, data: serie.map(ponto), lineStyle: { color: "#c0522d", width: 2.5 }, itemStyle: { color: "#c0522d" } },
       ],
     });
     observarRedimensionamento(inst, el);

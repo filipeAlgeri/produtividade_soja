@@ -106,3 +106,53 @@ def test_prob_quebra_nao_perde_precisao():
     saida = bd.montar_previsoes(c, estadual, [])
     for linha in saida["estadual"]:
         assert linha["prob_quebra_20"] == pytest.approx(csv.loc[linha["ano"]], abs=0.001)
+
+
+# --- clima: série anual só com estações-ano completas; ano corrente parcial ---
+
+def _diario(estacao, inicio, fim, chuva=1.0, temp=20.0, sem_dado=()):
+    datas = pd.date_range(inicio, fim, freq="D")
+    df = pd.DataFrame({"data": datas, "codigo_estacao": estacao, "precip_dia": chuva, "tmean_dia": temp})
+    falta = df["data"].isin(pd.to_datetime(list(sem_dado)))
+    df.loc[falta, ["precip_dia", "tmean_dia"]] = float("nan")
+    return df
+
+
+def test_serie_anual_clima_descarta_estacao_com_falhas():
+    buracos = pd.date_range("2025-08-01", "2025-10-31")  # ~25% do ano sem dado
+    diario = pd.concat([
+        _diario("A", "2025-01-01", "2025-12-31", chuva=4.0),
+        _diario("B", "2025-01-01", "2025-12-31", chuva=4.0, sem_dado=buracos),
+        _diario("C", "2025-06-01", "2025-12-31", chuva=4.0),  # estação nova, começou no meio do ano
+    ])
+    serie = bd.serie_anual_clima(diario)
+    assert len(serie) == 1
+    linha = serie[0]
+    assert linha["ano"] == 2025 and linha["n_estacoes"] == 1 and linha["parcial"] is False
+    assert linha["precip_total_mm"] == 365 * 4.0
+
+
+def test_serie_anual_clima_aceita_poucas_falhas():
+    poucas = pd.date_range("2024-03-01", "2024-03-20")  # 20 dias, < 10%
+    diario = _diario("A", "2024-01-01", "2024-12-31", chuva=1.0, sem_dado=poucas)
+    serie = bd.serie_anual_clima(diario)
+    assert serie[0]["n_estacoes"] == 1
+
+
+def test_serie_anual_clima_marca_ultimo_ano_incompleto_como_parcial():
+    diario = pd.concat([
+        _diario("A", "2025-01-01", "2026-10-31", chuva=1.0),
+        _diario("B", "2025-01-01", "2026-10-31", chuva=3.0),
+    ])
+    serie = bd.serie_anual_clima(diario)
+    por_ano = {s["ano"]: s for s in serie}
+    assert por_ano[2025]["parcial"] is False and "ate" not in por_ano[2025]
+    p = por_ano[2026]
+    # estações completas ATÉ a última data com dado não são descartadas
+    assert p["parcial"] is True and p["n_estacoes"] == 2 and p["ate"] == "2026-10-31"
+    assert p["precip_total_mm"] == (304 * 1.0 + 304 * 3.0) / 2
+
+
+def test_serie_anual_clima_ano_sem_estacao_completa_some():
+    diario = _diario("A", "2025-01-01", "2025-12-31", sem_dado=pd.date_range("2025-01-01", "2025-06-30"))
+    assert bd.serie_anual_clima(diario) == []
