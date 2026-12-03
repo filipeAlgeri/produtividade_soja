@@ -1,30 +1,30 @@
                             OLS Regression Results                            
 ==============================================================================
-Dep. Variable:       rendimento_kg_ha   R-squared:                       0.260
-Model:                            OLS   Adj. R-squared:                  0.259
-Method:                 Least Squares   F-statistic:                     557.2
-Date:                Thu, 26 Nov 2026   Prob (F-statistic):               0.00
-Time:                        09:15:41   Log-Likelihood:                -50556.
-No. Observations:                6351   AIC:                         1.011e+05
-Df Residuals:                    6346   BIC:                         1.012e+05
+Dep. Variable:       rendimento_kg_ha   R-squared:                       0.168
+Model:                            OLS   Adj. R-squared:                  0.167
+Method:                 Least Squares   F-statistic:                     135.6
+Date:                Wed, 02 Dec 2026   Prob (F-statistic):          1.25e-105
+Time:                        23:11:55   Log-Likelihood:                -21470.
+No. Observations:                2686   AIC:                         4.295e+04
+Df Residuals:                    2681   BIC:                         4.298e+04
 Df Model:                           4                                         
 Covariance Type:            nonrobust                                         
 ===================================================================================
                       coef    std err          t      P>|t|      [0.025      0.975]
 -----------------------------------------------------------------------------------
-Intercept       -8.847e+04   2977.015    -29.718      0.000   -9.43e+04   -8.26e+04
-precip_total_mm    -0.3317      0.017    -19.473      0.000      -0.365      -0.298
-temp_media_c     -107.9369      6.618    -16.309      0.000    -120.911     -94.963
-meses_com_geada   219.4678     11.698     18.761      0.000     196.535     242.401
-ano                46.2396      1.481     31.228      0.000      43.337      49.142
+Intercept       -6.626e+04   5568.053    -11.901      0.000   -7.72e+04   -5.53e+04
+precip_total_mm    -0.3693      0.039     -9.441      0.000      -0.446      -0.293
+temp_media_c     -185.4640     13.188    -14.063      0.000    -211.324    -159.604
+meses_com_geada   112.9958     18.679      6.049      0.000      76.369     149.623
+ano                36.0839      2.782     12.972      0.000      30.629      41.538
 ==============================================================================
-Omnibus:                       38.509   Durbin-Watson:                   2.001
-Prob(Omnibus):                  0.000   Jarque-Bera (JB):               27.861
-Skew:                           0.039   Prob(JB):                     8.91e-07
-Kurtosis:                       2.685   Cond. No.                     8.87e+05
+Omnibus:                       30.339   Durbin-Watson:                   1.901
+Prob(Omnibus):                  0.000   Jarque-Bera (JB):               21.397
+Skew:                          -0.101   Prob(JB):                     2.26e-05
+Kurtosis:                       2.612   Cond. No.                     1.10e+06
 ==============================================================================
 
 Notes:
 [1] Standard Errors assume that the covariance matrix of the errors is correctly specified.
-[2] The condition number is large, 8.87e+05. This might indicate that there are
+[2] The condition number is large, 1.1e+06. This might indicate that there are
 strong multicollinearity or other numerical problems.
