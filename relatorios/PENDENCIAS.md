@@ -35,8 +35,9 @@ correspondente.
   falhas grandes em set–dez/2025 (só 21 de 45 com ≥ 90 % dos dias em set/out,
   18 em dez): nenhum município ficou com a janela crítica e a colheita
   completas, e o ano sai pelo corte `FRACAO_MIN_PRODUCAO_ANO` de
-  `projecao_clima.py`. As projeções do trigo usam o treino até 2024; o
-  `meta.ano_fim_modelo` do site (2025) só vale para soja e milho. Caminhos: esperar dado melhor,
+  `projecao_clima.py`. As projeções do trigo usam o treino até 2024
+  (`resultados/projecao/trigo/treino.json`; o site mostra o ano por cultura,
+  `meta.ano_fim_modelo_cultura`). Caminhos: esperar dado melhor,
   usar a rede nova de estações ou preencher as falhas com a NASA POWER
   traduzida (como no nowcast). Detalhe: `RELATORIO.md`, "Dias sem registro no
   INMET".
@@ -57,6 +58,6 @@ correspondente.
   `staging`. Primeiro teste real (`workflow_dispatch`) ainda não feito. Roteiro:
   README, "Atualização mensal do LSPA".
 - **Python local:** o `python3` do sistema é 3.12.0a6 (alpha) e não roda o
-  numpy; os testes usam `.venv-dev/` (ver `pipeline/requirements-dev.txt`),
-  que não existe mais nesta máquina (o `venv/` do pipeline não tem pytest).
-  Vale instalar um Python estável e recriar o ambiente de testes.
+  numpy; os testes rodam com `.venv-dev/bin/python -m pytest` (Python 3.12
+  estável via `.venv-uv/`; ver `pipeline/requirements-dev.txt`). O `venv/` do
+  pipeline não tem pytest.

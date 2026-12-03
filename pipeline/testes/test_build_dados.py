@@ -58,8 +58,21 @@ def test_conferencia_cai_para_conab():
 
 
 def test_ano_fim_modelo():
-    # projeções retreinadas com o clima do INMET 2025 (safra 2024/25): projetam a partir de 2026
-    assert bd.ano_fim_modelo() == 2025
+    # retreino com o clima do INMET 2025: soja e milho treinam até 2025; o trigo
+    # 2025 saiu do treino (sem clima completo), mas as três projetam a partir de 2026
+    assert {c: bd.ano_fim_modelo(c) for c in bd.CULTURAS_ORDEM} == {"soja": 2025, "milho": 2025, "trigo": 2024}
+    assert bd.ano_fim_modelo() == 2024
+    assert {bd.horizonte_projecao(bd.CULTURAS[c].dir_projecao) for c in bd.CULTURAS_ORDEM} == {2025}
+
+
+def test_conferencia_mostra_treino_real_do_modelo():
+    # trigo: projeção com horizonte 2025 (chave) e modelo treinado até 2024 (exibido)
+    prev = pd.concat([_proj([2025, 2026], [2748, 2742]).assign(treino=2024, treino_modelo=2024),
+                      _proj([2026, 2027], [2813, 2842]).assign(treino=2025, treino_modelo=2024)])
+    prov = [{"ano": 2026, "rendimento_kg_ha": 2900.0, "colheita_iniciada": True}]
+    conf = bd.montar_conferencia(prev, pd.Series({2025: 2012.0}), prov, None, None, ultimo_ano_treino=2024)
+    # 2026: vence a projeção mais recente (horizonte 2025), exibida com treino 2024
+    assert [(c["ano"], c["p50"], c["treino"]) for c in conf] == [(2025, 2748.0, 2024), (2026, 2813.0, 2024)]
 
 
 # --- revisão final: estimativa de janeiro (antes da colheita) não é "resultado"

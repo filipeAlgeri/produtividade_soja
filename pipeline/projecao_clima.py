@@ -44,6 +44,7 @@ Depende de: pandas, numpy, matplotlib
 """
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -351,10 +352,25 @@ def arquivar_projecao_anterior(dir_saida: Path, primeiro_ano_novo: int) -> Path 
         return None
     destino = Path(dir_saida) / "vintages" / f"treino_{treino_antigo}"
     destino.mkdir(parents=True, exist_ok=True)
-    for nome in ("projecao_estadual.csv", "projecao_municipio.csv"):
+    for nome in ("projecao_estadual.csv", "projecao_municipio.csv", "treino.json"):
         if (Path(dir_saida) / nome).exists() and not (destino / nome).exists():
             (destino / nome).write_bytes((Path(dir_saida) / nome).read_bytes())
     return destino
+
+
+def escrever_info_treino(dir_saida: Path, df: pd.DataFrame) -> dict:
+    """Grava treino.json ao lado da projeção. O nome das pastas de vintages/ (e
+    o "primeiro ano projetado - 1") é o HORIZONTE da projeção -- o último ano
+    com dado oficial --, que pode estar à frente do último ano que o modelo de
+    rendimento viu: um ano sem clima completo sai do treino (ver
+    FRACAO_MIN_PRODUCAO_ANO; o trigo 2025). O site lê ultimo_ano_treino daqui."""
+    info = {
+        "ultimo_ano_treino": int(df["ano"].max()),
+        "ultimo_ano_dado": int(df.attrs.get("ultimo_ano_dado", df["ano"].max())),
+        "anos_fora_do_modelo": {str(a): round(c, 4) for a, c in df.attrs.get("anos_descartados", {}).items()},
+    }
+    (Path(dir_saida) / "treino.json").write_text(json.dumps(info, indent=2, ensure_ascii=False) + "\n")
+    return info
 
 
 def tabela_clima_por_ano(df: pd.DataFrame, anos_janela, features) -> dict:
@@ -971,6 +987,7 @@ def main():
         print(f"Projeção anterior arquivada em {arquivada} (para conferir depois)")
     proj_muni.to_csv(DIR_SAIDA / "projecao_municipio.csv", index=False)
     proj_estado.to_csv(DIR_SAIDA / "projecao_estadual.csv", index=False)
+    escrever_info_treino(DIR_SAIDA, df)
 
     print("\n" + "-" * 70)
     print(f"PROJEÇÃO ESTADUAL ({len(municipios)} municípios cobertos)")

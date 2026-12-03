@@ -30,7 +30,7 @@ import requests
 
 from culturas import adicionar_argumento_cultura, get_cultura
 from caminhos import DIR_CLIMA
-from features_intrasafra import filtrar_meses_completos
+from cobertura_clima import filtrar_meses_completos
 
 # ----------------------------------------------------------------------------
 # Configuração

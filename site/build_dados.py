@@ -37,11 +37,13 @@ sys.path.insert(0, str(RAIZ / "pipeline"))
 
 from culturas import CULTURAS, RENOMEAR_SIDRA               # noqa: E402
 from caminhos import DIR_AUX, DIR_CLIMA, DIR_SINTESE         # noqa: E402
+from cobertura_clima import FRACAO_MIN_DIAS, filtrar_meses_completos  # noqa: E402
 
 DIR_SAIDA = Path(__file__).resolve().parent / "public" / "data"
-VERSAO_CONTRATO = "1.4.0"  # 1.1.0: backtest.calibracao; 1.2.0: backtest.conferencia_conab; 1.3.0: nowcast;
+VERSAO_CONTRATO = "1.5.0"  # 1.1.0: backtest.calibracao; 1.2.0: backtest.conferencia_conab; 1.3.0: nowcast;
                            # 1.4.0: provisorio/<c>.json, meta.ano_fim_modelo, backtest.conferencia,
-                           #        previsões só de anos sem dado da PAM
+                           #        previsões só de anos sem dado da PAM;
+                           # 1.5.0: meta.ano_fim_modelo_cultura, conferencia.treino = treino real do modelo
 
 # Malha municipal do RS (mapa coroplético) -- IBGE Malhas Territoriais, a
 # mesma fonte pública do resto do projeto. "qualidade=minima" já simplifica a
@@ -128,6 +130,7 @@ def montar_meta(anos_por_cultura: dict) -> dict:
         "culturas": CULTURAS_ORDEM,
         "anos_historico": {"min": int(min(todos_anos)), "max": int(max(todos_anos))},
         "ano_fim_modelo": ano_fim_modelo(),
+        "ano_fim_modelo_cultura": {s: ano_fim_modelo(s) for s in CULTURAS_ORDEM},
         "fontes": [
             "IBGE/SIDRA, tabela 1612 (Produção Agrícola Municipal)",
             "INMET, dados históricos por estação",
@@ -211,7 +214,7 @@ def montar_serie_municipal(cultura, ipca: pd.Series) -> pd.DataFrame:
 # estadual de um ano. Dia sem dado somaria zero de chuva: em 2025 as falhas de
 # ago-out e as estações novas (B8xx, que começaram no meio do ano) derrubavam a
 # média de ~1.570 mm para ~900 mm.
-FRACAO_MIN_DIAS_CLIMA = 0.9
+FRACAO_MIN_DIAS_CLIMA = FRACAO_MIN_DIAS  # 0,9 -- a mesma regra do pipeline (cobertura_clima.py)
 
 
 def serie_anual_clima(diario: pd.DataFrame) -> list:
@@ -273,6 +276,15 @@ def montar_clima_estadual() -> dict:
     mensal["mes"] = mensal["ano_mes"].str[5:7].astype(int)
     mensal = mensal[mensal["ano"] >= ANO_INICIO_CLIMATOLOGIA]
 
+    diario = pd.read_csv(DIR_CLIMA / "inmet_rs_diario.csv",
+                         usecols=["data", "codigo_estacao", "precip_dia", "tmean_dia"])
+    diario = diario[diario["data"].str[:4].astype(int) >= ANO_INICIO_CLIMATOLOGIA]
+
+    # Mês-estação com falhas sai da climatologia: a soma horária do mensal conta
+    # hora sem registro como zero (sem o filtro, a climatologia ficava 10-30%
+    # abaixo e contradizia a série anual). Mesma regra do pipeline.
+    mensal = filtrar_meses_completos(mensal, diario)
+
     # NÃO usar inmet_rs_anual_estadual.csv aqui: aquele arquivo SOMA a chuva de
     # todas as estações do ano (cresce de ~400mm em 2000, com 1 estação, a
     # ~86.000mm em 2023, com 45 -- é um artefato do número de estações, não
@@ -287,10 +299,6 @@ def montar_clima_estadual() -> dict:
         precip_mm_p90=("precip_mm", lambda s: s.quantile(0.90)),
         temp_media_c=("temp_media_c", "mean"),
     ).round(1).reset_index()
-
-    diario = pd.read_csv(DIR_CLIMA / "inmet_rs_diario.csv",
-                         usecols=["data", "codigo_estacao", "precip_dia", "tmean_dia"])
-    diario = diario[diario["data"].str[:4].astype(int) >= ANO_INICIO_CLIMATOLOGIA]
 
     return {
         "serie_anual": serie_anual_clima(diario),
@@ -368,7 +376,8 @@ def montar_conferencia(prev_estadual: pd.DataFrame, pam: pd.Series, lspa_prov: l
             continue
         p10, p50, p90 = (float(p[f"rend_ponderado_{q}"]) for q in ("p10", "p50", "p90"))
         linhas.append({
-            "ano": ano, "fonte": fonte, "observado_kg_ha": round(obs, 1), "treino": int(p["treino"]),
+            "ano": ano, "fonte": fonte, "observado_kg_ha": round(obs, 1),
+            "treino": int(p["treino_modelo"] if pd.notna(p.get("treino_modelo")) else p["treino"]),
             "p10": round(p10, 1), "p50": round(p50, 1), "p90": round(p90, 1),
             "dentro_p10_p90": bool(p10 <= obs <= p90),
             "erro_p50_pct": round(100 * (p50 - obs) / obs, 1),
@@ -376,12 +385,30 @@ def montar_conferencia(prev_estadual: pd.DataFrame, pam: pd.Series, lspa_prov: l
     return linhas
 
 
-def ano_fim_modelo() -> int:
-    """Último ano de treino das projeções: o ano anterior ao primeiro projetado
-    (menor entre as culturas). Não é o último ano da PAM -- a PAM 2025 entrou
-    sem retreinar o modelo (falta o clima do INMET de 2025)."""
-    return min(int(pd.read_csv(CULTURAS[s].dir_projecao / "projecao_estadual.csv")["ano"].min())
-               for s in CULTURAS_ORDEM) - 1
+def horizonte_projecao(dir_proj: Path) -> int:
+    """Ano anterior ao primeiro projetado = último ano com dado oficial quando a
+    projeção foi feita. É a chave dos retreinos (vintages/treino_<ano>/) e o
+    critério de "previsão feita sem ver o resultado"."""
+    return int(pd.read_csv(dir_proj / "projecao_estadual.csv")["ano"].min()) - 1
+
+
+def _treino_real(dir_proj: Path) -> int:
+    """Último ano que o modelo de rendimento viu (treino.json, gravado por
+    projecao_clima.py); sem o arquivo, o horizonte da projeção."""
+    arq = dir_proj / "treino.json"
+    if arq.exists():
+        return int(json.loads(arq.read_text())["ultimo_ano_treino"])
+    return horizonte_projecao(dir_proj)
+
+
+def ano_fim_modelo(slug: str | None = None) -> int:
+    """Último ano de treino do modelo de rendimento de uma cultura (ou o menor
+    entre as culturas). Pode ficar atrás do horizonte da projeção: o trigo 2025
+    saiu do treino por falta de clima completo do INMET, mas a projeção parte
+    de 2025 (área e ano oficiais) -- projeta 2026 com o modelo treinado até 2024."""
+    if slug is not None:
+        return _treino_real(CULTURAS[slug].dir_projecao)
+    return min(_treino_real(CULTURAS[s].dir_projecao) for s in CULTURAS_ORDEM)
 
 
 def _conab_e_razao(cultura, estadual: pd.DataFrame) -> tuple[pd.Series | None, float | None]:
@@ -542,9 +569,12 @@ def montar_previsoes(cultura, estadual_sidra: pd.DataFrame | None = None,
         # previsões de retreinos anteriores (vintages/treino_<ano>/) também
         # entram: a safra 2024/25 só foi prevista "às cegas" pelo modelo
         # treinado até 2023/24
-        previstas = [estadual.assign(treino=ano_fim_modelo())]
+        # treino = horizonte (chave e critério de "sem ver o resultado");
+        # treino_modelo = último ano que o modelo de rendimento viu (exibido)
+        previstas = [estadual.assign(treino=horizonte_projecao(dir_proj), treino_modelo=_treino_real(dir_proj))]
         for arq in sorted((dir_proj / "vintages").glob("treino_*/projecao_estadual.csv")):
-            previstas.append(pd.read_csv(arq).round(1).assign(treino=int(arq.parent.name.split("_")[1])))
+            previstas.append(pd.read_csv(arq).round(1).assign(
+                treino=int(arq.parent.name.split("_")[1]), treino_modelo=_treino_real(arq.parent)))
         previstas = pd.concat(previstas, ignore_index=True)
         conferencia = montar_conferencia(previstas, pam, provisorio or [], conab, razao,
                                          int(previstas["treino"].min()))
